@@ -15,3 +15,7 @@ _raw/*
 # Client-supplied originals are irreplaceable. These stay tracked.
 !_raw/AURA_*.png
 !_raw/aura-*-master.png
+
+# Runtime admin uploads — keep the directory, not its contents.
+public/images/products/*
+!public/images/products/.gitkeep
