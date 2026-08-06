@@ -1,0 +1,182 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --brass: 194 161 92;
+    --ink: 11 11 12;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: auto;
+  }
+
+  body {
+    @apply bg-ink text-bone font-body antialiased;
+    overscroll-behavior-y: none;
+  }
+
+  /* Lenis */
+  html.lenis,
+  html.lenis body {
+    height: auto;
+  }
+  .lenis.lenis-smooth {
+    scroll-behavior: auto !important;
+  }
+  .lenis.lenis-stopped {
+    overflow: hidden;
+  }
+
+  ::selection {
+    background: rgb(var(--brass) / 0.3);
+    color: #fff;
+  }
+
+  /* Brass focus ring, never the default blue */
+  :focus-visible {
+    outline: 2px solid rgb(var(--brass));
+    outline-offset: 3px;
+  }
+
+  input,
+  textarea,
+  select {
+    @apply bg-transparent;
+  }
+
+  /* Kill the number spinner — qty uses custom steppers */
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+  }
+}
+
+@layer components {
+  .container-aura {
+    @apply mx-auto w-full max-w-[1560px] px-6 md:px-10 lg:px-16;
+  }
+
+  .eyebrow {
+    @apply font-body text-[10px] uppercase tracking-wide3 text-brass md:text-[11px];
+  }
+
+  .display {
+    @apply font-display font-medium tracking-tightest leading-crush;
+  }
+
+  .rule {
+    @apply h-px w-full bg-bone/10;
+  }
+
+  /* Light-surface product card — deliberate contrast against the dark shell */
+  .card-paper {
+    @apply relative overflow-hidden bg-paper;
+  }
+
+  .btn-brass {
+    @apply relative inline-flex items-center justify-center gap-2 bg-brass px-8 py-4 font-body text-[12px]
+           uppercase tracking-wide2 text-ink transition-colors duration-300 hover:bg-brass-bright
+           disabled:cursor-not-allowed disabled:bg-ink-500 disabled:text-bone-faint;
+  }
+
+  .btn-ghost {
+    @apply relative inline-flex items-center justify-center gap-2 border border-bone/20 px-8 py-4
+           font-body text-[12px] uppercase tracking-wide2 text-bone transition-colors duration-300
+           hover:border-brass hover:text-brass;
+  }
+
+  .field {
+    @apply w-full border-b border-bone/20 bg-transparent px-0 py-3 font-body text-[15px] text-bone
+           placeholder:text-bone-faint focus:border-brass focus:outline-none;
+  }
+
+  .field-dark {
+    @apply w-full border border-ink/15 bg-white/60 px-4 py-3 font-body text-[15px] text-ink
+           placeholder:text-ink/35 focus:border-ink/50 focus:outline-none;
+  }
+
+  .link-underline {
+    @apply relative inline-block after:absolute after:bottom-[-2px] after:h-px
+           after:w-0 after:bg-brass after:transition-[width] after:duration-500 after:ease-expo
+           hover:after:w-full;
+  }
+  [dir='ltr'] .link-underline::after {
+    left: 0;
+  }
+  [dir='rtl'] .link-underline::after {
+    right: 0;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  /* Soft realistic ground shadow for floating cutouts — never a box shadow on a rectangle */
+  .garment-shadow {
+    filter: drop-shadow(0 42px 40px rgba(0, 0, 0, 0.72));
+  }
+  .garment-shadow-sm {
+    filter: drop-shadow(0 20px 22px rgba(0, 0, 0, 0.35));
+  }
+
+  .mask-fade-b {
+    -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 55%, transparent 100%);
+  }
+  .mask-fade-edges {
+    -webkit-mask-image: radial-gradient(ellipse at center, #000 45%, transparent 82%);
+    mask-image: radial-gradient(ellipse at center, #000 45%, transparent 82%);
+  }
+
+  .perspective-hero {
+    perspective: 1600px;
+    perspective-origin: 50% 45%;
+  }
+
+  .preserve-3d {
+    transform-style: preserve-3d;
+  }
+}
+
+/* Space Grotesk and Inter have no Arabic coverage — Arabic gets its own face throughout */
+[lang='ar'] body,
+[lang='ar'] .font-body {
+  font-family: var(--font-arabic), system-ui, sans-serif;
+}
+
+[lang='ar'] .display,
+[lang='ar'] .font-display {
+  font-family: var(--font-arabic), system-ui, sans-serif;
+  letter-spacing: 0;
+  line-height: 1.16;
+}
+
+/* The AURA wordmark stays Latin even in Arabic — it is the logotype, not copy */
+[lang='ar'] .wordmark {
+  font-family: var(--font-display), sans-serif;
+  letter-spacing: 0.34em;
+}
+
+[lang='ar'] .eyebrow {
+  letter-spacing: 0.12em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

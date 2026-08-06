@@ -1,0 +1,17 @@
+node_modules
+.next
+out
+.env
+.env.local
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
+
+# Generated Higgsfield masters are re-derivable, so they stay out of the repo.
+# NOTE: this must be `_raw/*` and not `_raw/` — git refuses to descend into an excluded
+# directory, which would make the negations below silently do nothing.
+_raw/*
+
+# Client-supplied originals are irreplaceable. These stay tracked.
+!_raw/AURA_*.png
+!_raw/aura-*-master.png
