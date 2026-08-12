@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import Link from 'next/link';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import type { Locale } from '@/lib/i18n';
 import { getDict } from '@/lib/i18n';
+import { useIsomorphicLayoutEffect } from '@/lib/useIsomorphicLayoutEffect';
 
 export default function Hero({ locale }: { locale: Locale }) {
   const t = getDict(locale);
@@ -16,7 +17,10 @@ export default function Hero({ locale }: { locale: Locale }) {
   const teeRef = useRef<HTMLDivElement>(null);
   const copyRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  // Layout effect, not useEffect. `pin: true` wraps this section in a .pin-spacer div;
+  // the revert that unwraps it has to run before React detaches the node, or client-side
+  // navigation away from the homepage dies with a removeChild NotFoundError.
+  useIsomorphicLayoutEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) return;
 

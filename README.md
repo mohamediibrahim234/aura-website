@@ -48,6 +48,19 @@ The two photos have slightly different aspect ratios, so they share a square sta
 `object-contain` — that keeps them registered through the cross-fade. The drop shadow is a
 `filter: drop-shadow` on the image, so it follows the garment silhouette rather than a box.
 
+**The GSAP setup here runs in `useIsomorphicLayoutEffect`, not `useEffect`, and that is
+load-bearing.** `pin: true` wraps this section in a `.pin-spacer` div — a DOM mutation React
+knows nothing about. The cleanup's `ctx.revert()` unwraps it, but `useEffect` cleanup is
+passive and can run after React has already detached nodes, so React ends up removing a child
+from a parent that no longer owns it:
+
+    NotFoundError: Failed to execute 'removeChild' on 'Node'
+
+That crashed every client-side navigation *away from the homepage* with "Application error",
+while a full page load looked perfectly fine — which is what made it read as intermittent.
+Layout-effect cleanup runs during the commit phase, before removal. Only the homepage pins,
+which is why only routes leaving home were affected.
+
 ## Structure
 
 ```
