@@ -30,7 +30,11 @@ export type Session = {
   expiresAt: string;
 };
 
-/** One bucket per identity being throttled: an email, and separately an IP. */
+/**
+ * One bucket per identity being throttled. Two shapes share this collection, told apart by
+ * key prefix: `email:` / `ip:` count failed logins and can lock out, while `reset:` counts
+ * password-reset requests in a rolling window and never sets lockedUntil.
+ */
 export type Attempt = {
   key: string;
   fails: number;
@@ -38,16 +42,27 @@ export type Attempt = {
   lockedUntil: string | null;
 };
 
+/** A single-use password reset. Only the token's hash is stored. */
+export type Reset = {
+  tokenHash: string;
+  adminId: string;
+  createdAt: string;
+  expiresAt: string;
+  /** Set the moment it is redeemed, so the same link cannot work twice. */
+  usedAt: string | null;
+};
+
 export type Db = {
   admins: Admin[];
   sessions: Session[];
   attempts: Attempt[];
+  resets: Reset[];
 };
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DB_PATH = path.join(DATA_DIR, 'admin.json');
 
-const empty: Db = { admins: [], sessions: [], attempts: [] };
+const empty: Db = { admins: [], sessions: [], attempts: [], resets: [] };
 
 /** Serialises writes so two concurrent requests cannot clobber each other's changes. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -60,6 +75,7 @@ export async function readDb(): Promise<Db> {
       admins: parsed.admins ?? [],
       sessions: parsed.sessions ?? [],
       attempts: parsed.attempts ?? [],
+      resets: parsed.resets ?? [],
     };
   } catch {
     return { ...empty };
@@ -98,6 +114,9 @@ export function update<T>(fn: (db: Db) => T | Promise<T>): Promise<T> {
  *
  *   admins   -> table, unique index on lower(email)
  *   sessions -> table, index on tokenHash, TTL/cron sweep on expiresAt
+ *   resets   -> table, index on tokenHash, sweep on expiresAt; keep usedAt (redeeming a
+ *               token must be a single UPDATE ... WHERE usedAt IS NULL, so two concurrent
+ *               requests cannot both consume the same link)
  *   attempts -> Redis or similar; per-process counters do not hold across instances
  *
  * Two limitations that matter the moment this runs on more than one node:

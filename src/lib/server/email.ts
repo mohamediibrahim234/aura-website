@@ -117,19 +117,18 @@ function renderText(o: OrderEmail) {
 
 export type SendResult = { sent: boolean; mode: 'resend' | 'test'; detail?: string };
 
-export async function sendOrderNotification(
+/** One path for every outbound message, so test mode behaves identically for all of them. */
+async function deliver(
   to: string[],
-  order: OrderEmail
+  subject: string,
+  html: string,
+  text: string,
+  replyTo?: string
 ): Promise<SendResult> {
-  if (!to.length) return { sent: false, mode: 'test', detail: 'no admin recipients' };
-
-  const subject = `New order ${order.id} — ${money(order.total, order.currency)}`;
-  const html = renderHtml(order);
-  const text = renderText(order);
+  if (!to.length) return { sent: false, mode: 'test', detail: 'no recipients' };
   const key = process.env.RESEND_API_KEY;
 
   if (!key) {
-    // Test mode. Compose everything so the real path is genuinely exercised, then log it.
     await mkdir(path.dirname(LOG_PATH), { recursive: true });
     await appendFile(
       LOG_PATH,
@@ -148,11 +147,64 @@ export async function sendOrderNotification(
       subject,
       html,
       text,
-      replyTo: order.customer.email || undefined,
+      replyTo,
     });
     if (error) return { sent: false, mode: 'resend', detail: error.message };
     return { sent: true, mode: 'resend' };
   } catch (err) {
-    return { sent: false, mode: 'resend', detail: err instanceof Error ? err.message : 'send failed' };
+    return {
+      sent: false,
+      mode: 'resend',
+      detail: err instanceof Error ? err.message : 'send failed',
+    };
   }
+}
+
+export async function sendPasswordReset(to: string, url: string, minutes: number) {
+  const subject = 'Reset your AURA admin password';
+  const html = `<!doctype html><html><body style="margin:0;background:#0B0B0C;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+  <div style="max-width:520px;margin:0 auto;padding:40px 24px">
+    <div style="letter-spacing:.35em;font-size:12px;color:#C2A15C;margin-bottom:28px">AURA</div>
+    <h1 style="color:#EFEDE8;font-size:20px;margin:0 0 14px">Reset your password</h1>
+    <p style="color:#8A8880;font-size:14px;line-height:1.7;margin:0 0 26px">
+      Use the link below to choose a new password. It works once and expires in
+      ${minutes} minutes.
+    </p>
+    <p style="margin:0 0 30px">
+      <a href="${esc(url)}" style="display:inline-block;background:#C2A15C;color:#0B0B0C;
+         text-decoration:none;padding:14px 26px;font-size:13px;letter-spacing:.12em;
+         text-transform:uppercase">Choose a new password</a>
+    </p>
+    <p style="color:#6E6C66;font-size:12px;line-height:1.7;margin:0 0 8px">
+      If the button does not work, paste this into your browser:
+    </p>
+    <p style="color:#8A8880;font-size:12px;word-break:break-all;margin:0 0 26px">${esc(url)}</p>
+    <p style="color:#6E6C66;font-size:12px;line-height:1.7;margin:0">
+      Did not request this? Ignore this email — your password stays as it is.
+    </p>
+  </div></body></html>`;
+
+  const text = [
+    'RESET YOUR AURA ADMIN PASSWORD',
+    '',
+    `This link works once and expires in ${minutes} minutes:`,
+    url,
+    '',
+    'Did not request this? Ignore this email — your password stays as it is.',
+  ].join('\n');
+
+  return deliver([to], subject, html, text);
+}
+
+export async function sendOrderNotification(
+  to: string[],
+  order: OrderEmail
+): Promise<SendResult> {
+  return deliver(
+    to,
+    `New order ${order.id} — ${money(order.total, order.currency)}`,
+    renderHtml(order),
+    renderText(order),
+    order.customer.email || undefined
+  );
 }

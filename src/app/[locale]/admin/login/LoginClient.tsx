@@ -1,11 +1,10 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useState } from 'react';
 import type { Locale } from '@/lib/i18n';
 
 export default function LoginClient({ locale }: { locale: Locale }) {
-  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +72,14 @@ export default function LoginClient({ locale }: { locale: Locale }) {
             className="input-line mt-3 w-full"
             dir="ltr"
           />
+
+          <Link
+            href={`/${locale}/admin/forgot`}
+            className="mt-4 inline-block text-[11px] uppercase tracking-wide2 text-bone-faint
+                       transition-colors hover:text-brass"
+          >
+            Forgot password?
+          </Link>
 
           {error && (
             <p role="alert" className="mt-6 text-[13px] leading-relaxed text-brass">

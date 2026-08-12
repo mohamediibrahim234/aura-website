@@ -138,15 +138,33 @@ Details that matter:
   cannot be used to enumerate valid addresses. The error text never distinguishes the two.
 - Changing an email or password invalidates every **other** session for that admin.
 
-Manage accounts:
+### Forgot password
+
+`/admin/forgot` → emailed link → `/admin/reset-password?token=…`. Tokens are 32 random
+bytes, live for **30 minutes**, and are **single use**.
+
+- **The response never reveals whether an address exists.** Same message, same status, for
+  every outcome. The rate limiter is checked *before* the account lookup, so a real address
+  and an unknown one behave identically — throttling only real accounts would turn the
+  endpoint into an existence oracle.
+- Only the token's SHA-256 is stored, like sessions.
+- Redeeming happens inside one locked read-modify-write, so two submissions of the same
+  link cannot both succeed.
+- Requesting a new link **retires the previous one** — only one live link per account.
+- A successful reset ends **every session** for that account (the point of a reset is that
+  someone may have had access) and clears that account's login lockout, so an owner who
+  triggered a lockout by guessing is not locked out of the password they just set.
+- Limit: **3 requests per email per hour**.
+
+Reset emails go through the same `deliver()` path as order notifications, so test mode
+behaves identically — with no `RESEND_API_KEY` the link lands in `data/outbox.log`.
+
+Manage accounts from the shell:
 
 ```
 node scripts/create-admin.mjs you@example.com            # create, generated password
-node scripts/create-admin.mjs you@example.com --reset    # forgot the password
+node scripts/create-admin.mjs you@example.com --reset    # out-of-band recovery
 ```
-
-There is no self-serve password reset — the recovery path is shell access to the server. For
-a two-person team that is the right trade; add email-based reset when the client needs it.
 
 ## Order notification emails
 
@@ -183,7 +201,8 @@ Two things are demo-grade on purpose and must be replaced:
 | --- | --- | --- |
 | `admins` in JSON | table, unique index on `lower(email)` | uniqueness is enforced in app code today |
 | `sessions` in JSON | table indexed on `tokenHash`, swept on `expiresAt` | expired rows are only pruned when a session is created |
-| `attempts` in JSON | Redis or equivalent | **counters are per-process: on N instances an attacker gets N× the allowance** |
+| `resets` in JSON | table indexed on `tokenHash`, swept on `expiresAt` | redeeming must become `UPDATE … WHERE usedAt IS NULL` so concurrent requests cannot share a token |
+| `attempts` in JSON | Redis or equivalent | **counters are per-process: on N instances an attacker gets N× the allowance, for both login lockout and reset throttling** |
 | write lock in-process | database transaction | concurrent writes from separate instances can still race |
 
 Also note that writing uploads into `public/` at runtime only works on a persistent Node

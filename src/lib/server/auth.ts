@@ -15,6 +15,11 @@ export const MAX_FAILS = 5;
 export const WINDOW_MS = 15 * 60 * 1000;
 export const LOCKOUT_MS = 15 * 60 * 1000;
 
+/** Password reset: link dies after 30 minutes, 3 requests per email per hour. */
+export const RESET_TTL_MS = 30 * 60 * 1000;
+export const RESET_MAX_PER_HOUR = 3;
+export const RESET_RATE_WINDOW_MS = 60 * 60 * 1000;
+
 export const normaliseEmail = (email: string) => email.trim().toLowerCase();
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
@@ -153,6 +158,113 @@ export async function destroyAllSessions(adminId: string, keepToken?: string) {
   const keep = keepToken ? sha256(keepToken) : null;
   await update((db) => {
     db.sessions = db.sessions.filter((s) => s.adminId !== adminId || s.tokenHash === keep);
+  });
+}
+
+// ---------------------------------------------------------------- password reset
+
+/**
+ * Rate limit is keyed on the email alone and is checked BEFORE the account is looked up,
+ * so an address that does not exist is throttled exactly like one that does. Throttling
+ * only real accounts would turn this endpoint into an account-existence oracle.
+ */
+export async function checkResetRate(email: string) {
+  const db = await readDb();
+  const key = `reset:${normaliseEmail(email)}`;
+  const b = db.attempts.find((a) => a.key === key);
+  if (!b) return { limited: false, retryAfterMs: 0 };
+
+  const age = Date.now() - new Date(b.firstFailAt).getTime();
+  if (age > RESET_RATE_WINDOW_MS) return { limited: false, retryAfterMs: 0 };
+  if (b.fails < RESET_MAX_PER_HOUR) return { limited: false, retryAfterMs: 0 };
+  return { limited: true, retryAfterMs: RESET_RATE_WINDOW_MS - age };
+}
+
+export async function recordResetRequest(email: string) {
+  await update((db) => {
+    const key = `reset:${normaliseEmail(email)}`;
+    const now = Date.now();
+    let b = db.attempts.find((a) => a.key === key);
+    if (!b || now - new Date(b.firstFailAt).getTime() > RESET_RATE_WINDOW_MS) {
+      if (b) db.attempts = db.attempts.filter((a) => a.key !== key);
+      b = { key, fails: 0, firstFailAt: new Date(now).toISOString(), lockedUntil: null };
+      db.attempts.push(b);
+    }
+    b.fails += 1;
+  });
+}
+
+/** Returns the raw token to put in the emailed link; only its hash is stored. */
+export async function createResetToken(adminId: string) {
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + RESET_TTL_MS).toISOString();
+  await update((db) => {
+    const now = Date.now();
+    // Drop this admin's earlier live tokens: requesting a new link should retire the old
+    // one, and expired rows should not accumulate.
+    db.resets = db.resets.filter(
+      (r) => r.adminId !== adminId && new Date(r.expiresAt).getTime() > now
+    );
+    db.resets.push({
+      tokenHash: sha256(token),
+      adminId,
+      createdAt: new Date(now).toISOString(),
+      expiresAt,
+      usedAt: null,
+    });
+  });
+  return { token, expiresAt };
+}
+
+export type ResetCheck =
+  | { ok: true; adminId: string; email: string }
+  | { ok: false; reason: 'invalid' | 'expired' | 'used' };
+
+/** Look at a token without consuming it — used to render the form or an error. */
+export async function inspectResetToken(token: string): Promise<ResetCheck> {
+  if (!token) return { ok: false, reason: 'invalid' };
+  const db = await readDb();
+  const r = db.resets.find((x) => x.tokenHash === sha256(token));
+  if (!r) return { ok: false, reason: 'invalid' };
+  if (r.usedAt) return { ok: false, reason: 'used' };
+  if (new Date(r.expiresAt).getTime() <= Date.now()) return { ok: false, reason: 'expired' };
+  const admin = db.admins.find((a) => a.id === r.adminId);
+  if (!admin) return { ok: false, reason: 'invalid' };
+  return { ok: true, adminId: admin.id, email: admin.email };
+}
+
+/**
+ * Redeem a token and set the new password in one locked read-modify-write, so two
+ * simultaneous submissions of the same link cannot both succeed.
+ *
+ * Also ends every session for that account: the whole point of a reset is that someone may
+ * have had access, and leaving their cookie working would defeat it.
+ */
+export async function consumeResetToken(
+  token: string,
+  passwordHash: string
+): Promise<ResetCheck> {
+  return update((db) => {
+    const r = db.resets.find((x) => x.tokenHash === sha256(token));
+    if (!r) return { ok: false, reason: 'invalid' } as ResetCheck;
+    if (r.usedAt) return { ok: false, reason: 'used' } as ResetCheck;
+    if (new Date(r.expiresAt).getTime() <= Date.now()) {
+      return { ok: false, reason: 'expired' } as ResetCheck;
+    }
+    const admin = db.admins.find((a) => a.id === r.adminId);
+    if (!admin) return { ok: false, reason: 'invalid' } as ResetCheck;
+
+    r.usedAt = new Date().toISOString();
+    admin.passwordHash = passwordHash;
+    admin.updatedAt = new Date().toISOString();
+
+    db.sessions = db.sessions.filter((s) => s.adminId !== admin.id);
+    // Clear login lockouts too, otherwise a reset triggered by repeated failed logins
+    // leaves the owner locked out of the password they just set.
+    const keys = new Set([`email:${normaliseEmail(admin.email)}`]);
+    db.attempts = db.attempts.filter((a) => !keys.has(a.key));
+
+    return { ok: true, adminId: admin.id, email: admin.email } as ResetCheck;
   });
 }
 
