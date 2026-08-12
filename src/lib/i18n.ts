@@ -282,6 +282,24 @@ const en = {
     customer: 'Customer',
     reset: 'Reset demo data',
     resetConfirm: 'Reset all demo data to defaults?',
+    account: 'Account',
+    acc: {
+      heading: 'Account settings',
+      intro:
+        'Change the email and password you sign in with. Order notifications are sent to this address.',
+      email: 'Email',
+      newPassword: 'New password',
+      confirm: 'Confirm new password',
+      rule: 'At least 12 characters, with upper and lower case letters and a number. Leave blank to keep your current password.',
+      current: 'Current password',
+      save: 'Save changes',
+      saving: 'Saving…',
+      saved: 'Account updated. Other signed-in sessions have been ended.',
+      failed: 'Could not update the account.',
+      mismatch: 'The two new passwords do not match.',
+      nothing: 'Nothing to change.',
+      note: 'Changing your email or password signs out every other device. This one stays signed in.',
+    },
   },
 
   footer: {
@@ -591,6 +609,24 @@ const ar: Dict = {
     customer: 'العميل',
     reset: 'إعادة تعيين البيانات',
     resetConfirm: 'إعادة كل البيانات التجريبية للوضع الافتراضي؟',
+    account: 'الحساب',
+    acc: {
+      heading: 'إعدادات الحساب',
+      intro:
+        'غيّر البريد وكلمة المرور المستخدمين لتسجيل الدخول. تُرسَل إشعارات الطلبات إلى هذا البريد.',
+      email: 'البريد الإلكتروني',
+      newPassword: 'كلمة المرور الجديدة',
+      confirm: 'تأكيد كلمة المرور الجديدة',
+      rule: '١٢ حرفًا على الأقل، مع حروف كبيرة وصغيرة ورقم. اتركها فارغة للإبقاء على كلمة المرور الحالية.',
+      current: 'كلمة المرور الحالية',
+      save: 'حفظ التغييرات',
+      saving: 'جارٍ الحفظ…',
+      saved: 'تم تحديث الحساب. تم إنهاء باقي الجلسات المفتوحة.',
+      failed: 'تعذّر تحديث الحساب.',
+      mismatch: 'كلمتا المرور الجديدتان غير متطابقتين.',
+      nothing: 'لا يوجد ما يُحفَظ.',
+      note: 'تغيير البريد أو كلمة المرور يُنهي الجلسات على الأجهزة الأخرى، ويبقى هذا الجهاز مسجَّلًا.',
+    },
   },
 
   footer: {

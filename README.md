@@ -77,8 +77,9 @@ categories and variants need no schema change.
 
 ### Admin
 
-`/admin` is reachable only by typing the URL — it is deliberately not linked from anywhere
-on the public site. Tabs: Overview, Products, Coupons, Orders, Story, Social links.
+`/admin` is not linked from anywhere on the public site, and is gated by a real server-side
+session — see [Admin authentication](#admin-authentication). Tabs: Overview, Products,
+Coupons, Orders, Story, Social links, Account.
 
 - **Story** edits every heading and paragraph on the About page in both languages, with a
   "Restore default copy" button. Defaults are read from the dictionaries so shipped copy and
@@ -111,27 +112,86 @@ reads from disk per request, so uploads work immediately. Files that existed at 
 still served by the fast static path; the route only runs as the fallback, which is why the
 URL shape is unchanged and older product data keeps working. Do not "simplify" this away.
 
+## Admin authentication
+
+Real server-side auth. Email and password, bcrypt cost 12, httpOnly session cookies.
+
+- `src/lib/server/store.ts` — a JSON file at `data/admin.json`, written atomically under a
+  write lock. Holds admins, sessions and failed-login counters. Gitignored: it contains
+  password hashes and live session tokens. `data/` is **not** in `public/`, so it is never
+  served.
+- `src/lib/server/auth.ts` — hashing, sessions, lockout. Imports `server-only`, so a stray
+  client import fails the build rather than shipping any of it to the browser.
+- `/[locale]/admin/page.tsx` is a server component that calls `currentAdmin()` and redirects
+  when there is no valid session. Nothing about the admin UI is rendered for an anonymous
+  visitor — this is not a hidden route, it is an unrendered one. `/api/upload` and
+  `/api/admin/account` check the same session.
+
+Details that matter:
+
+- Only the **SHA-256 of the session token** is stored, so a leaked store cannot be replayed
+  as a cookie. Logout deletes the session server-side, not just the cookie.
+- Login failures are throttled on **email and IP independently** — email alone lets an
+  attacker lock a known admin out deliberately, IP alone lets a botnet spread guesses.
+  5 failures in 15 minutes → 15-minute lockout, which blocks the correct password too.
+- Unknown emails still run a bcrypt comparison against a dummy hash, so response timing
+  cannot be used to enumerate valid addresses. The error text never distinguishes the two.
+- Changing an email or password invalidates every **other** session for that admin.
+
+Manage accounts:
+
+```
+node scripts/create-admin.mjs you@example.com            # create, generated password
+node scripts/create-admin.mjs you@example.com --reset    # forgot the password
+```
+
+There is no self-serve password reset — the recovery path is shell access to the server. For
+a two-person team that is the right trade; add email-based reset when the client needs it.
+
+## Order notification emails
+
+`src/lib/server/email.ts`, sent via Resend to every admin address on file.
+
+**Test mode is the default.** With `RESEND_API_KEY` unset the message is still composed and
+appended to `data/outbox.log` instead of being sent, so the real code path is exercised.
+Set the key in `.env.local` to start sending — no code change. `ORDER_EMAIL_FROM` must be a
+domain verified in Resend.
+
+The notify call is fired from checkout without blocking and can never throw: the order is
+already placed, so a mail failure must not surface as a checkout error. `/api/orders/notify`
+is necessarily public (guest checkout has no session), so it is rate-limited and rebuilds the
+payload field by field with length caps rather than trusting what it is sent.
+
 ## Before launch — this is a front-end build
 
-Three things are demo-grade on purpose and must be replaced:
+Two things are demo-grade on purpose and must be replaced:
 
 - **Payments are not real.** The checkout validates and records an order, but no gateway is
   contacted. Wire Paymob or Fawry (both do Visa + Vodafone Cash in Egypt) server-side. Card
   details are never persisted — only the last 4 is retained, and full card entry must move to
   the gateway's hosted fields or SDK so the PAN never touches this origin.
-- **Admin auth is client-side only.** `NEXT_PUBLIC_ADMIN_PASSCODE` gates the UI, nothing more.
-  Anyone can read it in the bundle. Put `/admin` behind real server-side auth. The same
-  passcode guards `/api/upload` as a shared secret, which stops the endpoint being trivially
-  open but is **not** authentication — move it to a server session at the same time.
-  Note also that writing into `public/` at runtime only works on a persistent Node server;
-  on serverless/immutable hosting, send uploads to object storage (S3, R2, Cloudinary) instead.
-- **State lives in localStorage.** Products, orders, coupons and accounts are per-browser.
-  Move to a database and real sessions. One consequence to keep in mind: the server cannot
-  see admin-created products, so `ProductClient` waits for hydration before calling
-  `notFound()` — without that guard every admin-created product 404s on its detail page.
+- **Store state lives in localStorage.** Products, orders, coupons and customer accounts are
+  per-browser. Admin credentials are *not* in this category — they are already server-side.
+  One consequence to keep in mind: the server cannot see admin-created products, so
+  `ProductClient` waits for hydration before calling `notFound()` — without that guard every
+  admin-created product 404s on its detail page.
 
-Also: confirmation emails are not sent, and the "Notify me" / newsletter captures are stored
-locally rather than posted anywhere.
+**What must move when the real database lands** (see the checklist at the foot of
+`src/lib/server/store.ts`):
+
+| Now | Then | Why it matters |
+| --- | --- | --- |
+| `admins` in JSON | table, unique index on `lower(email)` | uniqueness is enforced in app code today |
+| `sessions` in JSON | table indexed on `tokenHash`, swept on `expiresAt` | expired rows are only pruned when a session is created |
+| `attempts` in JSON | Redis or equivalent | **counters are per-process: on N instances an attacker gets N× the allowance** |
+| write lock in-process | database transaction | concurrent writes from separate instances can still race |
+
+Also note that writing uploads into `public/` at runtime only works on a persistent Node
+server. On serverless or immutable hosting, send uploads to object storage (S3, R2,
+Cloudinary) and move `data/` to the database at the same time.
+
+Customer-facing confirmation emails are still not sent — only the admin notification is.
+"Notify me" and newsletter captures are stored locally rather than posted anywhere.
 
 ## Config
 

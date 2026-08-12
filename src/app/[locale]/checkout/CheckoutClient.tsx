@@ -184,6 +184,40 @@ export default function CheckoutClient({ locale }: { locale: Locale }) {
     if (applied) consumeCoupon(applied.code);
     clear();
 
+    // Notify the admin. Deliberately not awaited into the success path and never allowed
+    // to throw — the order is already placed, so a mail problem must not block the
+    // customer's confirmation page.
+    fetch('/api/orders/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: order.id,
+        createdAt: order.createdAt,
+        subtotal,
+        discount,
+        shipping,
+        total,
+        currency: 'EGP',
+        payment: payment === 'visa' ? 'Visa (card)' : 'Vodafone Cash',
+        customer: {
+          name: f.fullName,
+          phone: f.phone,
+          email: f.email || undefined,
+          governorate: gov ? gov.en : f.governorate,
+          city: f.city,
+          street: f.street,
+          notes: f.notes || undefined,
+        },
+        items: resolved.map((r) => ({
+          name: r.product.nameEn,
+          colour: r.colour.nameEn,
+          size: r.size.label,
+          qty: r.line.qty,
+          price: r.product.price,
+        })),
+      }),
+    }).catch(() => {});
+
     await new Promise((r) => setTimeout(r, 700));
     router.push(`/${locale}/order/${order.id}`);
   }

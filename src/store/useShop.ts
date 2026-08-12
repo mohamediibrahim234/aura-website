@@ -22,7 +22,6 @@ interface ShopState {
   notifies: NotifyRequest[];
   about: AboutContent;
   user: User | null;
-  adminUnlocked: boolean;
 
   setAbout: (a: AboutContent) => void;
 
@@ -43,7 +42,6 @@ interface ShopState {
 
   login: (u: User) => void;
   logout: () => void;
-  unlockAdmin: (ok: boolean) => void;
 
   resetDemo: () => void;
 }
@@ -56,7 +54,6 @@ const initial = {
   notifies: [] as NotifyRequest[],
   about: seedAbout,
   user: null as User | null,
-  adminUnlocked: false,
 };
 
 export const useShop = create<ShopState>()(
@@ -110,7 +107,6 @@ export const useShop = create<ShopState>()(
 
       login: (u) => set({ user: u }),
       logout: () => set({ user: null }),
-      unlockAdmin: (ok) => set({ adminUnlocked: ok }),
 
       resetDemo: () => set({ ...initial }),
     }),

@@ -2,6 +2,7 @@ import { randomBytes } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
 import path from 'path';
 import { NextResponse } from 'next/server';
+import { currentAdmin } from '@/lib/server/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,10 +25,9 @@ function sniff(buf: Buffer): 'png' | 'jpg' | 'webp' | null {
 }
 
 export async function POST(req: Request) {
-  // Demo-grade gate matching the admin passcode. This is NOT real auth — it only stops
-  // the endpoint being trivially open. Replace with a server session before launch.
-  const expected = process.env.NEXT_PUBLIC_ADMIN_PASSCODE || 'aura';
-  if (req.headers.get('x-admin-passcode') !== expected) {
+  // Real gate: a valid server-side session, verified from the httpOnly cookie. There is
+  // no shared secret in the client bundle to copy.
+  if (!(await currentAdmin())) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 

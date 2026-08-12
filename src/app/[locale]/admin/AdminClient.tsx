@@ -9,9 +9,9 @@ import { categories } from '@/lib/seed';
 import PageHeading from '@/components/PageHeading';
 import ImageUpload from '@/components/admin/ImageUpload';
 import AboutEditor from '@/components/admin/AboutEditor';
+import AccountSettings from '@/components/admin/AccountSettings';
 import { Cross } from '@/components/Icons';
 
-const PASSCODE = process.env.NEXT_PUBLIC_ADMIN_PASSCODE || 'aura';
 const STATUSES: OrderStatus[] = ['pending', 'paid', 'shipped', 'completed', 'cancelled'];
 const STOCK_IMAGES = [
   '/images/aura-hoodie-real.webp',
@@ -28,18 +28,29 @@ const STOCK_IMAGES = [
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-type Tab = 'overview' | 'products' | 'coupons' | 'orders' | 'socials' | 'about';
+type Tab = 'overview' | 'products' | 'coupons' | 'orders' | 'socials' | 'about' | 'account';
 
-export default function AdminClient({ locale }: { locale: Locale }) {
+export default function AdminClient({
+  locale,
+  adminEmail,
+}: {
+  locale: Locale;
+  adminEmail: string;
+}) {
   const t = getDict(locale);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
   const s = useShop();
   const [tab, setTab] = useState<Tab>('overview');
-  const [pass, setPass] = useState('');
-  const [wrong, setWrong] = useState(false);
+  const [email, setEmail] = useState(adminEmail);
   const [editing, setEditing] = useState<Product | null>(null);
+
+  async function logout() {
+    await fetch('/api/admin/logout', { method: 'POST' });
+    // Full navigation so the server re-evaluates the (now absent) session.
+    window.location.assign(`/${locale}/admin/login`);
+  }
 
   const stats = useMemo(() => {
     const paid = s.orders.filter((o) => o.status !== 'cancelled');
@@ -61,49 +72,6 @@ export default function AdminClient({ locale }: { locale: Locale }) {
     );
   }
 
-  if (!s.adminUnlocked) {
-    return (
-      <div className="container-aura pb-32 pt-36 md:pt-44">
-        <div className="mx-auto max-w-sm">
-          <h1 className="display text-[10vw] text-bone sm:text-[6vw] md:text-[2.8rem]">
-            {t.admin.signIn}
-          </h1>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const ok = pass === PASSCODE;
-              s.unlockAdmin(ok);
-              setWrong(!ok);
-            }}
-            className="mt-9"
-          >
-            <label htmlFor="pass" className="eyebrow !text-bone-faint">
-              {t.admin.passcode}
-            </label>
-            <input
-              id="pass"
-              type="password"
-              value={pass}
-              onChange={(e) => {
-                setPass(e.target.value);
-                setWrong(false);
-              }}
-              className={`field mt-2 ${wrong ? '!border-brass' : ''}`}
-            />
-            {wrong && <p className="mt-2 text-[12px] text-brass">{t.admin.wrong}</p>}
-            <button type="submit" className="btn-brass mt-7 w-full">
-              {t.admin.enter}
-            </button>
-          </form>
-          <p className="mt-6 text-[12px] leading-relaxed text-bone-faint">
-            Demo passcode: <span className="text-brass">aura</span> — set
-            NEXT_PUBLIC_ADMIN_PASSCODE and move this behind real server-side auth before launch.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   const tabs: { id: Tab; label: string }[] = [
     { id: 'overview', label: t.admin.overview },
     { id: 'products', label: t.admin.products },
@@ -111,6 +79,7 @@ export default function AdminClient({ locale }: { locale: Locale }) {
     { id: 'orders', label: t.admin.orders },
     { id: 'about', label: t.nav.about },
     { id: 'socials', label: t.admin.socials },
+    { id: 'account', label: t.admin.account },
   ];
 
   return (
@@ -120,6 +89,9 @@ export default function AdminClient({ locale }: { locale: Locale }) {
           {t.admin.title}
         </h1>
         <div className="flex items-center gap-6">
+          <span className="text-[11px] text-bone-faint" dir="ltr">
+            {email}
+          </span>
           <button
             onClick={() => {
               if (confirm(t.admin.resetConfirm)) s.resetDemo();
@@ -129,7 +101,7 @@ export default function AdminClient({ locale }: { locale: Locale }) {
             {t.admin.reset}
           </button>
           <button
-            onClick={() => s.unlockAdmin(false)}
+            onClick={logout}
             className="text-[11px] uppercase tracking-wide2 text-bone-dim hover:text-brass"
           >
             {t.auth.logout}
@@ -236,6 +208,10 @@ export default function AdminClient({ locale }: { locale: Locale }) {
       )}
 
       {tab === 'about' && <AboutEditor locale={locale} />}
+
+      {tab === 'account' && (
+        <AccountSettings locale={locale} email={email} onEmailChange={setEmail} />
+      )}
 
       {tab === 'socials' && (
         <SocialsTab locale={locale} socials={s.socials} onSave={s.upsertSocial} onDelete={s.deleteSocial} />

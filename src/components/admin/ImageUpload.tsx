@@ -76,11 +76,8 @@ export default function ImageUpload({
       const fd = new FormData();
       fd.append('file', new File([blob], `product.${ext}`, { type: blob.type }));
 
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        body: fd,
-        headers: { 'x-admin-passcode': process.env.NEXT_PUBLIC_ADMIN_PASSCODE || 'aura' },
-      });
+      // The session cookie is httpOnly and sent automatically; no secret travels in JS.
+      const res = await fetch('/api/upload', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'upload failed');
 

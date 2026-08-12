@@ -11,14 +11,18 @@
   },
   "dependencies": {
     "@studio-freight/lenis": "^1.0.42",
+    "bcryptjs": "^3.0.3",
     "gsap": "^3.12.5",
     "next": "^14.2.15",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-easy-crop": "^6.2.3",
+    "resend": "^6.19.0",
+    "server-only": "^0.0.1",
     "zustand": "^4.5.5"
   },
   "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20.14.10",
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",

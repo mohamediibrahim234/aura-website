@@ -1,0 +1,158 @@
+import 'server-only';
+
+import { appendFile, mkdir } from 'fs/promises';
+import path from 'path';
+import { Resend } from 'resend';
+
+/**
+ * Order notification email.
+ *
+ * Test mode is the default: with no RESEND_API_KEY the message is still composed and is
+ * appended to data/outbox.log instead of being sent. Nothing throws, so a missing key can
+ * never cost a customer their order. Add the key to .env.local and it starts sending —
+ * no code change.
+ */
+
+const LOG_PATH = path.join(process.cwd(), 'data', 'outbox.log');
+
+export type OrderEmail = {
+  id: string;
+  createdAt: string;
+  total: number;
+  subtotal: number;
+  discount: number;
+  shipping: number;
+  currency: string;
+  payment: string;
+  customer: {
+    name: string;
+    phone: string;
+    email?: string;
+    governorate: string;
+    city: string;
+    street: string;
+    notes?: string;
+  };
+  items: { name: string; colour: string; size: string; qty: number; price: number }[];
+};
+
+const money = (n: number, c: string) => `${n.toLocaleString('en-EG')} ${c}`;
+const esc = (s: string) =>
+  s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);
+
+function renderHtml(o: OrderEmail) {
+  const rows = o.items
+    .map(
+      (i) => `<tr>
+        <td style="padding:10px 0;border-bottom:1px solid #23231f">
+          <div style="color:#EFEDE8;font-size:14px">${esc(i.name)}</div>
+          <div style="color:#8A8880;font-size:12px">${esc(i.colour)} · ${esc(i.size)} · ×${i.qty}</div>
+        </td>
+        <td style="padding:10px 0;border-bottom:1px solid #23231f;text-align:right;color:#C2A15C;font-size:14px;white-space:nowrap">
+          ${money(i.price * i.qty, o.currency)}
+        </td>
+      </tr>`
+    )
+    .join('');
+
+  const line = (label: string, value: string, gold = false) =>
+    `<tr>
+      <td style="padding:4px 0;color:#8A8880;font-size:13px">${label}</td>
+      <td style="padding:4px 0;text-align:right;font-size:13px;color:${gold ? '#C2A15C' : '#EFEDE8'}">${value}</td>
+    </tr>`;
+
+  const c = o.customer;
+  return `<!doctype html><html><body style="margin:0;background:#0B0B0C;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+  <div style="max-width:560px;margin:0 auto;padding:40px 24px">
+    <div style="letter-spacing:.35em;font-size:12px;color:#C2A15C;margin-bottom:28px">AURA</div>
+    <h1 style="color:#EFEDE8;font-size:22px;margin:0 0 6px">New order</h1>
+    <p style="color:#8A8880;font-size:13px;margin:0 0 28px">
+      ${esc(o.id)} · ${new Date(o.createdAt).toLocaleString('en-GB')}
+    </p>
+
+    <table style="width:100%;border-collapse:collapse">${rows}</table>
+
+    <table style="width:100%;border-collapse:collapse;margin-top:18px">
+      ${line('Subtotal', money(o.subtotal, o.currency))}
+      ${o.discount ? line('Discount', `− ${money(o.discount, o.currency)}`) : ''}
+      ${line('Shipping', o.shipping ? money(o.shipping, o.currency) : 'Free')}
+      ${line('Total', money(o.total, o.currency), true)}
+      ${line('Payment', esc(o.payment))}
+    </table>
+
+    <h2 style="color:#EFEDE8;font-size:14px;margin:32px 0 10px">Customer</h2>
+    <div style="color:#8A8880;font-size:13px;line-height:1.7">
+      ${esc(c.name)}<br>
+      <a href="tel:${esc(c.phone)}" style="color:#C2A15C;text-decoration:none">${esc(c.phone)}</a>
+      ${c.email ? `<br><a href="mailto:${esc(c.email)}" style="color:#C2A15C;text-decoration:none">${esc(c.email)}</a>` : ''}
+      <br>${esc(c.street)}, ${esc(c.city)}, ${esc(c.governorate)}
+      ${c.notes ? `<br><span style="color:#6E6C66">Notes: ${esc(c.notes)}</span>` : ''}
+    </div>
+  </div></body></html>`;
+}
+
+function renderText(o: OrderEmail) {
+  const c = o.customer;
+  return [
+    `NEW ORDER — ${o.id}`,
+    new Date(o.createdAt).toLocaleString('en-GB'),
+    '',
+    ...o.items.map((i) => `  ${i.qty}× ${i.name} (${i.colour}, ${i.size}) — ${money(i.price * i.qty, o.currency)}`),
+    '',
+    `Subtotal: ${money(o.subtotal, o.currency)}`,
+    o.discount ? `Discount: -${money(o.discount, o.currency)}` : null,
+    `Shipping: ${o.shipping ? money(o.shipping, o.currency) : 'Free'}`,
+    `TOTAL:    ${money(o.total, o.currency)}`,
+    `Payment:  ${o.payment}`,
+    '',
+    'CUSTOMER',
+    `  ${c.name}`,
+    `  ${c.phone}${c.email ? ` · ${c.email}` : ''}`,
+    `  ${c.street}, ${c.city}, ${c.governorate}`,
+    c.notes ? `  Notes: ${c.notes}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export type SendResult = { sent: boolean; mode: 'resend' | 'test'; detail?: string };
+
+export async function sendOrderNotification(
+  to: string[],
+  order: OrderEmail
+): Promise<SendResult> {
+  if (!to.length) return { sent: false, mode: 'test', detail: 'no admin recipients' };
+
+  const subject = `New order ${order.id} — ${money(order.total, order.currency)}`;
+  const html = renderHtml(order);
+  const text = renderText(order);
+  const key = process.env.RESEND_API_KEY;
+
+  if (!key) {
+    // Test mode. Compose everything so the real path is genuinely exercised, then log it.
+    await mkdir(path.dirname(LOG_PATH), { recursive: true });
+    await appendFile(
+      LOG_PATH,
+      `\n=== ${new Date().toISOString()} TEST MODE (RESEND_API_KEY unset)\n` +
+        `To: ${to.join(', ')}\nSubject: ${subject}\n\n${text}\n`,
+      'utf8'
+    );
+    return { sent: false, mode: 'test', detail: 'logged to data/outbox.log' };
+  }
+
+  try {
+    const resend = new Resend(key);
+    const { error } = await resend.emails.send({
+      from: process.env.ORDER_EMAIL_FROM || 'AURA <onboarding@resend.dev>',
+      to,
+      subject,
+      html,
+      text,
+      replyTo: order.customer.email || undefined,
+    });
+    if (error) return { sent: false, mode: 'resend', detail: error.message };
+    return { sent: true, mode: 'resend' };
+  } catch (err) {
+    return { sent: false, mode: 'resend', detail: err instanceof Error ? err.message : 'send failed' };
+  }
+}

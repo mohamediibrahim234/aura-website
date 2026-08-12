@@ -19,3 +19,7 @@ _raw/*
 # Runtime admin uploads — keep the directory, not its contents.
 public/images/products/*
 !public/images/products/.gitkeep
+
+# Server-side admin credentials, sessions and the test-mode email outbox.
+# NEVER commit: contains password hashes and live session tokens.
+data/
