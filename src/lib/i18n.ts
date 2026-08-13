@@ -299,6 +299,24 @@ const en = {
       mismatch: 'The two new passwords do not match.',
       nothing: 'Nothing to change.',
       note: 'Changing your email or password signs out every other device. This one stays signed in.',
+      teamHeading: 'Admin accounts',
+      teamIntro:
+        'Everyone who can sign in to this panel. Adding someone does not affect your own account or sign you out.',
+      you: 'You',
+      loading: 'Loading…',
+      addAdmin: 'Add admin',
+      newEmail: 'Their email',
+      initialPassword: 'Initial password',
+      generate: 'Generate',
+      addRule:
+        'At least 12 characters, with upper and lower case letters and a number. Share it with them directly — they can change it from this panel once they sign in.',
+      createAdmin: 'Create admin',
+      creating: 'Creating…',
+      cancel: 'Cancel',
+      added: 'Admin account created for {email}.',
+      addFailed: 'Could not create the account.',
+      teamNote:
+        'New admins get full access, including order notification emails. Removing an admin is done from the server for now.',
     },
   },
 
@@ -626,6 +644,24 @@ const ar: Dict = {
       mismatch: 'كلمتا المرور الجديدتان غير متطابقتين.',
       nothing: 'لا يوجد ما يُحفَظ.',
       note: 'تغيير البريد أو كلمة المرور يُنهي الجلسات على الأجهزة الأخرى، ويبقى هذا الجهاز مسجَّلًا.',
+      teamHeading: 'حسابات الإدارة',
+      teamIntro:
+        'كل من يمكنه الدخول إلى هذه اللوحة. إضافة شخص جديد لا تؤثّر على حسابك ولا تُخرجك من الجلسة.',
+      you: 'أنت',
+      loading: 'جارٍ التحميل…',
+      addAdmin: 'إضافة مسؤول',
+      newEmail: 'بريده الإلكتروني',
+      initialPassword: 'كلمة المرور الأولية',
+      generate: 'توليد',
+      addRule:
+        '١٢ حرفًا على الأقل، مع حروف كبيرة وصغيرة ورقم. سلّمها له مباشرةً، ويمكنه تغييرها من هذه اللوحة بعد الدخول.',
+      createAdmin: 'إنشاء الحساب',
+      creating: 'جارٍ الإنشاء…',
+      cancel: 'إلغاء',
+      added: 'تم إنشاء حساب مسؤول لـ {email}.',
+      addFailed: 'تعذّر إنشاء الحساب.',
+      teamNote:
+        'المسؤول الجديد يحصل على صلاحية كاملة، بما في ذلك إشعارات الطلبات بالبريد. حذف مسؤول يتم من الخادم حاليًا.',
     },
   },
 

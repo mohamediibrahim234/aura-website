@@ -10,6 +10,7 @@ import PageHeading from '@/components/PageHeading';
 import ImageUpload from '@/components/admin/ImageUpload';
 import AboutEditor from '@/components/admin/AboutEditor';
 import AccountSettings from '@/components/admin/AccountSettings';
+import AdminAccounts from '@/components/admin/AdminAccounts';
 import { Cross } from '@/components/Icons';
 
 const STATUSES: OrderStatus[] = ['pending', 'paid', 'shipped', 'completed', 'cancelled'];
@@ -210,7 +211,10 @@ export default function AdminClient({
       {tab === 'about' && <AboutEditor locale={locale} />}
 
       {tab === 'account' && (
-        <AccountSettings locale={locale} email={email} onEmailChange={setEmail} />
+        <>
+          <AccountSettings locale={locale} email={email} onEmailChange={setEmail} />
+          <AdminAccounts locale={locale} currentEmail={email} />
+        </>
       )}
 
       {tab === 'socials' && (

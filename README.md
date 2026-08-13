@@ -159,7 +159,23 @@ bytes, live for **30 minutes**, and are **single use**.
 Reset emails go through the same `deliver()` path as order notifications, so test mode
 behaves identically — with no `RESEND_API_KEY` the link lands in `data/outbox.log`.
 
-Manage accounts from the shell:
+### Adding admins
+
+**Account tab → Admin accounts → Add admin.** Lists who currently has access, then creates
+an additional account from an email and an initial password (with a client-side generator
+using `crypto.getRandomValues`). The caller's own account, password and session are
+untouched — `POST /api/admin/admins` only ever inserts.
+
+Creating one requires the caller's **current password**, so an unattended unlocked laptop
+is not enough to plant a permanent second way in. The initial password field is shown
+rather than masked: whoever creates the account has to pass it on, and the new admin can
+replace it from Account settings the moment they sign in.
+
+New admins get full access **and start receiving order notification emails** — `adminEmails()`
+returns every account on file. Removing an admin is a shell operation for now; there is
+deliberately no delete button, because the failure mode is locking yourself out.
+
+Or from the shell:
 
 ```
 node scripts/create-admin.mjs you@example.com            # create, generated password

@@ -352,6 +352,16 @@ export async function adminEmails(): Promise<string[]> {
   return db.admins.map((a) => a.email);
 }
 
+export type AdminSummary = { id: string; email: string; createdAt: string };
+
+/** Listing for the admin panel. Never includes password hashes. */
+export async function listAdmins(): Promise<AdminSummary[]> {
+  const db = await readDb();
+  return db.admins
+    .map((a) => ({ id: a.id, email: a.email, createdAt: a.createdAt }))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
 /** Best-effort client IP behind a proxy; falls back to a constant so throttling still works. */
 export function clientIp(req: Request): string {
   const fwd = req.headers.get('x-forwarded-for');
