@@ -315,8 +315,15 @@ const en = {
       cancel: 'Cancel',
       added: 'Admin account created for {email}.',
       addFailed: 'Could not create the account.',
+      remove: 'Remove',
+      removeConfirm:
+        'Remove {email}? They lose access immediately and any signed-in session of theirs ends. This cannot be undone.',
+      confirmRemove: 'Yes, remove',
+      removing: 'Removing…',
+      removed: 'Removed {email}.',
+      removeFailed: 'Could not remove the account.',
       teamNote:
-        'New admins get full access, including order notification emails. Removing an admin is done from the server for now.',
+        'New admins get full access, including order notification emails. You cannot remove your own account or the last remaining one.',
     },
   },
 
@@ -660,8 +667,15 @@ const ar: Dict = {
       cancel: 'إلغاء',
       added: 'تم إنشاء حساب مسؤول لـ {email}.',
       addFailed: 'تعذّر إنشاء الحساب.',
+      remove: 'حذف',
+      removeConfirm:
+        'حذف {email}؟ سيفقد الصلاحية فورًا وتنتهي أي جلسة مفتوحة له. لا يمكن التراجع عن هذا.',
+      confirmRemove: 'نعم، احذف',
+      removing: 'جارٍ الحذف…',
+      removed: 'تم حذف {email}.',
+      removeFailed: 'تعذّر حذف الحساب.',
       teamNote:
-        'المسؤول الجديد يحصل على صلاحية كاملة، بما في ذلك إشعارات الطلبات بالبريد. حذف مسؤول يتم من الخادم حاليًا.',
+        'المسؤول الجديد يحصل على صلاحية كاملة، بما في ذلك إشعارات الطلبات بالبريد. لا يمكنك حذف حسابك الحالي ولا آخر حساب متبقٍّ.',
     },
   },
 

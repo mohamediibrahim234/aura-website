@@ -352,6 +352,40 @@ export async function adminEmails(): Promise<string[]> {
   return db.admins.map((a) => a.email);
 }
 
+export type DeleteResult =
+  | { ok: true; email: string }
+  | { ok: false; reason: 'not-found' | 'self' | 'last' };
+
+/**
+ * Remove an admin. Both guards live inside the locked update, not in the route and not in
+ * the UI, so they hold even against a hand-crafted request or two concurrent deletes:
+ *
+ *   - you cannot remove the account you are signed in as
+ *   - you cannot remove the last remaining account, which would leave the panel with no
+ *     way back in
+ *
+ * Their sessions and any live reset links go too, so a removed admin loses access at once
+ * rather than when their cookie happens to expire.
+ */
+export async function deleteAdmin(id: string, actingAdminId: string): Promise<DeleteResult> {
+  return update((db) => {
+    const target = db.admins.find((a) => a.id === id);
+    if (!target) return { ok: false, reason: 'not-found' } as DeleteResult;
+    if (target.id === actingAdminId) return { ok: false, reason: 'self' } as DeleteResult;
+    if (db.admins.length <= 1) return { ok: false, reason: 'last' } as DeleteResult;
+
+    db.admins = db.admins.filter((a) => a.id !== id);
+    db.sessions = db.sessions.filter((s) => s.adminId !== id);
+    db.resets = db.resets.filter((r) => r.adminId !== id);
+    db.attempts = db.attempts.filter(
+      (a) => a.key !== `email:${normaliseEmail(target.email)}` &&
+             a.key !== `reset:${normaliseEmail(target.email)}`
+    );
+
+    return { ok: true, email: target.email } as DeleteResult;
+  });
+}
+
 export type AdminSummary = { id: string; email: string; createdAt: string };
 
 /** Listing for the admin panel. Never includes password hashes. */

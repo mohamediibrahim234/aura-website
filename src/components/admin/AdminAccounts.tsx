@@ -25,6 +25,44 @@ export default function AdminAccounts({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
+  // Removal is a two-step: clicking Remove arms the row, and only the armed row shows a
+  // password field and a confirm button. An inline step rather than window.confirm, so the
+  // account being removed stays visible while you decide.
+  const [armed, setArmed] = useState<string | null>(null);
+  const [delPassword, setDelPassword] = useState('');
+  const [delBusy, setDelBusy] = useState(false);
+  const [delError, setDelError] = useState<string | null>(null);
+
+  function disarm() {
+    setArmed(null);
+    setDelPassword('');
+    setDelError(null);
+  }
+
+  async function remove(id: string) {
+    setDelBusy(true);
+    setDelError(null);
+    try {
+      const res = await fetch('/api/admin/admins', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, currentPassword: delPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setDelError(data.error || t.admin.acc.removeFailed);
+      } else {
+        setDone(t.admin.acc.removed.replace('{email}', data.email));
+        disarm();
+        load();
+      }
+    } catch {
+      setDelError(t.admin.acc.removeFailed);
+    } finally {
+      setDelBusy(false);
+    }
+  }
+
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/admins');
@@ -100,24 +138,95 @@ export default function AdminAccounts({
         {admins === null ? (
           <li className="py-3 text-[12px] text-bone-faint">{t.admin.acc.loading}</li>
         ) : (
-          admins.map((a) => (
-            <li
-              key={a.id}
-              className="flex flex-wrap items-baseline justify-between gap-3 border-b border-bone/[0.06] py-3"
-            >
-              <span className="text-[13px] text-bone" dir="ltr">
-                {a.email}
-                {a.email === currentEmail && (
-                  <span className="ms-3 text-[10px] uppercase tracking-wide2 text-brass">
-                    {t.admin.acc.you}
+          admins.map((a) => {
+            const isSelf = a.email === currentEmail;
+            const isLast = admins.length <= 1;
+            return (
+              <li key={a.id} className="border-b border-bone/[0.06] py-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-3">
+                  <span className="text-[13px] text-bone" dir="ltr">
+                    {a.email}
+                    {isSelf && (
+                      <span className="ms-3 text-[10px] uppercase tracking-wide2 text-brass">
+                        {t.admin.acc.you}
+                      </span>
+                    )}
                   </span>
+                  <span className="flex items-baseline gap-4">
+                    <span className="text-[11px] text-bone-faint">
+                      {new Date(a.createdAt).toLocaleDateString(
+                        locale === 'ar' ? 'ar-EG' : 'en-GB'
+                      )}
+                    </span>
+                    {/* Not offered for your own account or the only account. The server
+                        enforces both regardless — this just keeps the dead end out of reach. */}
+                    {!isSelf && !isLast && armed !== a.id && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setArmed(a.id);
+                          setDelPassword('');
+                          setDelError(null);
+                          setDone(null);
+                        }}
+                        className="text-[10px] uppercase tracking-wide2 text-bone-faint
+                                   transition-colors hover:text-brass"
+                      >
+                        {t.admin.acc.remove}
+                      </button>
+                    )}
+                  </span>
+                </div>
+
+                {armed === a.id && (
+                  <div className="mt-4 border-s-2 border-brass/40 ps-4">
+                    <p className="text-[12px] leading-relaxed text-bone-dim">
+                      {t.admin.acc.removeConfirm.replace('{email}', a.email)}
+                    </p>
+                    <label
+                      htmlFor={`del-pw-${a.id}`}
+                      className="eyebrow mt-4 block !text-bone-faint"
+                    >
+                      {t.admin.acc.current}
+                    </label>
+                    <input
+                      id={`del-pw-${a.id}`}
+                      type="password"
+                      autoComplete="current-password"
+                      value={delPassword}
+                      onChange={(e) => setDelPassword(e.target.value)}
+                      className="field mt-2"
+                      dir="ltr"
+                    />
+                    {delError && (
+                      <p role="alert" className="mt-3 text-[12px] leading-relaxed text-brass">
+                        {delError}
+                      </p>
+                    )}
+                    <div className="mt-4 flex flex-wrap items-center gap-4">
+                      <button
+                        type="button"
+                        disabled={delBusy}
+                        onClick={() => remove(a.id)}
+                        className="border border-brass px-4 py-2 text-[11px] uppercase
+                                   tracking-wide2 text-brass transition-colors
+                                   hover:bg-brass hover:text-ink disabled:opacity-40"
+                      >
+                        {delBusy ? t.admin.acc.removing : t.admin.acc.confirmRemove}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={disarm}
+                        className="text-[11px] uppercase tracking-wide2 text-bone-faint hover:text-brass"
+                      >
+                        {t.admin.acc.cancel}
+                      </button>
+                    </div>
+                  </div>
                 )}
-              </span>
-              <span className="text-[11px] text-bone-faint">
-                {new Date(a.createdAt).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB')}
-              </span>
-            </li>
-          ))
+              </li>
+            );
+          })
         )}
       </ul>
 

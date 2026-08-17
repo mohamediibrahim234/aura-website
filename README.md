@@ -172,8 +172,23 @@ rather than masked: whoever creates the account has to pass it on, and the new a
 replace it from Account settings the moment they sign in.
 
 New admins get full access **and start receiving order notification emails** — `adminEmails()`
-returns every account on file. Removing an admin is a shell operation for now; there is
-deliberately no delete button, because the failure mode is locking yourself out.
+returns every account on file.
+
+**Remove** on another admin's row arms an inline confirmation naming the account, which then
+asks for your current password. Two guards live inside the locked update in `deleteAdmin()`,
+not in the route and not in the UI, so they hold against a hand-crafted request:
+
+- you cannot remove the account you are signed in as
+- you cannot remove the last remaining account
+
+The second looks redundant — the self guard alone means a single-admin store can never be
+emptied — but it is what survives the concurrent case. Two admins signed in at once, each
+deleting the other: both requests pass the session check before either write lands, and
+without the count check the second one empties the store and locks the panel permanently.
+Tested by firing both deletes from threads; one returns 200, the other 409.
+
+A removed admin's sessions, reset links and throttle counters are purged with them, so they
+lose access immediately rather than when their cookie expires.
 
 Or from the shell:
 
