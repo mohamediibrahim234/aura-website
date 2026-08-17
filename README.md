@@ -7,6 +7,55 @@ npm install
 npm run dev      # http://localhost:3100
 ```
 
+## Running it persistently (PM2)
+
+A foreground `next start` dies with the terminal that launched it. To keep it up across
+sleep, logout and reboot:
+
+```bash
+npm run build
+pm2 start ecosystem.config.js
+pm2 save
+```
+
+`ecosystem.config.js` points straight at Next's binary rather than `npm start`, so npm does
+not sit in the middle as a parent process and leave the real server orphaned on the port
+across restarts.
+
+**Windows note.** `pm2 startup` only supports systemd/upstart/launchd and fails here with
+"Init system not found", so a logon script stands in for it. `scripts/pm2-resurrect.cmd`
+runs `pm2 resurrect`, and a copy lives in the per-user Startup folder:
+
+```
+%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\pm2-aura-resurrect.cmd
+```
+
+A Scheduled Task would be tidier — it can run hidden — but `schtasks /Create` needs
+elevation on this machine. Register one from an **administrator** shell if you want it:
+
+```
+schtasks /Create /TN "PM2 resurrect (AURA)" /TR "E:\aura-website\scripts\pm2-resurrect.cmd" /SC ONLOGON /F
+```
+
+Because this is a *logon* trigger, the site comes back when you sign in, not at the boot
+screen. Running before logon needs a real Windows service (`pm2-installer` or NSSM).
+
+Day to day:
+
+```bash
+pm2 list                 # what is running
+pm2 logs aura            # tail output
+pm2 restart aura         # after a rebuild
+pm2 stop aura            # stop without forgetting it
+pm2 delete aura          # forget it entirely (then pm2 save)
+```
+
+**After every `npm run build`, run `pm2 restart aura`** — PM2 keeps serving the old compiled
+output until the process restarts.
+
+Run the app as a single instance. Uploads are written into `public/images/products/` at
+runtime, so cluster mode would need object storage first.
+
 ## Art direction
 
 The hero uses **real product photography** of the AURA flame-logo pieces. The rest of the

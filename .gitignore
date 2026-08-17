@@ -23,3 +23,6 @@ public/images/products/*
 # Server-side admin credentials, sessions and the test-mode email outbox.
 # NEVER commit: contains password hashes and live session tokens.
 data/
+
+# PM2 runtime logs.
+logs/
