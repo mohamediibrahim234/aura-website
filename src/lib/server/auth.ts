@@ -289,11 +289,30 @@ export async function currentAdmin(): Promise<SafeAdmin | null> {
   return adminFromToken(cookies().get(SESSION_COOKIE)?.value);
 }
 
+/**
+ * LAN testing escape hatch, off unless explicitly set.
+ *
+ * A Secure cookie is only stored over HTTPS — browsers exempt localhost, but not
+ * http://192.168.x.x. Without this, signing in from a phone on the same network returns
+ * 200, stores nothing, and bounces straight back to the login form with no error.
+ *
+ * Set ALLOW_INSECURE_COOKIES=1 in .env.local (gitignored) for that case only. It must
+ * never be set on a public deployment: the session cookie would then travel in clear text.
+ */
+const allowInsecureCookies = process.env.ALLOW_INSECURE_COOKIES === '1';
+
+if (allowInsecureCookies && process.env.NODE_ENV === 'production') {
+  console.warn(
+    '\n[auth] ALLOW_INSECURE_COOKIES=1 — session cookies are NOT marked Secure.\n' +
+      '[auth] Intended for LAN testing over plain HTTP. Never set this in production.\n'
+  );
+}
+
 export function sessionCookieOptions(expires: Date) {
   return {
     httpOnly: true, // unreadable from JavaScript, so XSS cannot exfiltrate it
     sameSite: 'lax' as const, // blocks cross-site form posts riding the session
-    secure: process.env.NODE_ENV === 'production',
+    secure: process.env.NODE_ENV === 'production' && !allowInsecureCookies,
     path: '/',
     expires,
   };

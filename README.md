@@ -56,6 +56,41 @@ output until the process restarts.
 Run the app as a single instance. Uploads are written into `public/images/products/` at
 runtime, so cluster mode would need object storage first.
 
+### Testing from a phone on the same network
+
+The PM2 config passes `-H 0.0.0.0`, so the server listens on every interface rather than
+loopback only. Reach it at `http://<your-lan-ip>:3100`.
+
+Two things are needed beyond the bind:
+
+**1. An inbound firewall rule.** Windows blocks the port by default. From an
+**administrator** PowerShell:
+
+```
+New-NetFirewallRule -DisplayName "AURA dev server (TCP 3100)" -Direction Inbound -LocalPort 3100 -Protocol TCP -Action Allow -Profile Private
+```
+
+Keep it scoped to `-Profile Private`, and remove it when you are done:
+
+```
+Remove-NetFirewallRule -DisplayName "AURA dev server (TCP 3100)"
+```
+
+**2. `ALLOW_INSECURE_COOKIES=1` in `.env.local`, for the admin panel only.** Session cookies
+are marked `Secure`, and browsers only store those over HTTPS — `localhost` is exempt,
+`http://192.168.x.x` is not. Without the flag, signing in to `/admin` from a phone returns
+200, stores nothing, and bounces back to the login form **with no error shown**. The
+storefront is unaffected either way.
+
+The flag drops the `Secure` attribute, so the session cookie travels in clear text over the
+LAN. It is off unless explicitly set, `.env.local` is gitignored, and the server logs a
+warning at boot while it is on. **Never set it on a public deployment** — deploy behind
+HTTPS and leave it unset.
+
+Anyone on the same network can reach `/admin/login` while this is running. The 5-attempt
+lockout still applies, but stop the server or drop the firewall rule when you are not
+actively testing.
+
 ## Art direction
 
 The hero uses **real product photography** of the AURA flame-logo pieces. The rest of the

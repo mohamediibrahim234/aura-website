@@ -17,7 +17,9 @@ module.exports = {
     {
       name: 'aura',
       script: path.join(__dirname, 'node_modules', 'next', 'dist', 'bin', 'next'),
-      args: 'start -p 3100',
+      // -H 0.0.0.0 binds every interface, not just loopback, so phones and other machines
+      // on the same network can reach it. See the LAN testing note in the README.
+      args: 'start -H 0.0.0.0 -p 3100',
       cwd: __dirname,
       interpreter: 'node',
       exec_mode: 'fork',
