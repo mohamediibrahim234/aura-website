@@ -132,6 +132,23 @@ The two photos have slightly different aspect ratios, so they share a square sta
 `object-contain` — that keeps them registered through the cross-fade. The drop shadow is a
 `filter: drop-shadow` on the image, so it follows the garment silhouette rather than a box.
 
+**Mobile is a real stacked layout, not the desktop one squeezed.** Below `md` the copy and
+the garment are flow children of a flex column: the copy takes the height it needs and the
+garment takes the rest, so the two can never overlap and the garment can never be clipped.
+Above `md` both go back to absolute overlays. Three things this depends on:
+
+- The copy comes **before** the garment in the DOM. It only stopped mattering when both
+  were absolute; in flow, source order is the layout.
+- Headline size is `min(15vw, 7.1svh)` — width alone gives a headline that eats two thirds
+  of a 667px-tall phone and leaves the garment a 200px stub.
+- The key light and smoke masks are **per breakpoint**. The garment sits bottom-centre on
+  mobile and right-of-centre on desktop; leaving the desktop coordinates in place lights
+  empty background and leaves a near-black garment unlit on a near-black page.
+
+**The tee layer is hidden in CSS as well as by GSAP.** With `prefers-reduced-motion` the
+effect returns before it can set the initial state, and both garments render on top of each
+other.
+
 **The GSAP setup here runs in `useIsomorphicLayoutEffect`, not `useEffect`, and that is
 load-bearing.** `pin: true` wraps this section in a `.pin-spacer` div — a DOM mutation React
 knows nothing about. The cleanup's `ctx.revert()` unwraps it, but `useEffect` cleanup is

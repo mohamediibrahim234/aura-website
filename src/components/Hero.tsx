@@ -103,20 +103,14 @@ export default function Hero({ locale }: { locale: Locale }) {
   return (
     <section
       ref={rootRef}
-      className="relative z-10 flex h-[100svh] w-full items-center overflow-hidden"
+      className="relative z-10 flex h-[100svh] w-full flex-col overflow-hidden md:flex-row md:items-center"
     >
-      {/* Seedance smoke — atmosphere only. Kept low and masked away from the type
-          so it reads as air in the room, not as a background image. */}
+      {/* Seedance smoke — atmosphere only. The mask follows the garment, which sits
+          bottom-centre on mobile and right-of-centre on desktop; see the media query. */}
       <div aria-hidden className="absolute inset-0 overflow-hidden">
         <video
-          className="absolute left-1/2 top-1/2 h-full w-full -translate-x-1/2 -translate-y-1/2 object-cover
-                     opacity-[0.17] mix-blend-screen"
-          style={{
-            WebkitMaskImage:
-              'radial-gradient(70% 60% at 68% 52%, #000 0%, rgba(0,0,0,0.5) 48%, transparent 78%)',
-            maskImage:
-              'radial-gradient(70% 60% at 68% 52%, #000 0%, rgba(0,0,0,0.5) 48%, transparent 78%)',
-          }}
+          className="smoke absolute left-1/2 top-1/2 h-full w-full -translate-x-1/2 -translate-y-1/2
+                     object-cover opacity-[0.17] mix-blend-screen"
           autoPlay
           muted
           loop
@@ -125,31 +119,79 @@ export default function Hero({ locale }: { locale: Locale }) {
         >
           <source src="/video/smoke.mp4" type="video/mp4" />
         </video>
-        <div className="absolute inset-0 bg-gradient-to-b from-ink/60 via-transparent to-ink" />
+        <div className="absolute inset-0 bg-gradient-to-b from-ink/55 via-transparent to-ink" />
       </div>
 
-      {/* brass key light so the near-black garment separates from the near-black page */}
+      {/* Brass key light, so a near-black garment separates from a near-black page. It has
+          to sit where the garment actually is, which differs per breakpoint. */}
+      <div aria-hidden className="keylight absolute inset-0 z-[5]" />
+
+      {/* ---- COPY ----
+           Mobile rhythm is a deliberate 4-step scale rather than even gaps: the eyebrow
+           sits tight to the headline it labels, the sub-line gets a wider gap, and the CTA
+           wider still, so the block reads as three groups instead of four stacked items.
+           Sizes are clamped so a 320px phone and a 430px phone both stay in proportion. */}
       <div
-        aria-hidden
-        className="absolute inset-0 z-[5]"
-        style={{
-          background:
-            'radial-gradient(38% 46% at 66% 46%, rgba(194,161,92,0.18) 0%, rgba(194,161,92,0.05) 45%, transparent 72%)',
-        }}
-      />
+        ref={copyRef}
+        className="container-aura relative z-20 w-full flex-none
+                   pt-[calc(env(safe-area-inset-top)+clamp(4.5rem,10svh,6rem))]
+                   pb-[clamp(1.5rem,4svh,2.75rem)]
+                   md:absolute md:top-1/2 md:z-20 md:-translate-y-1/2 md:pb-0 md:pt-0"
+      >
+        <div className="max-w-[46rem]">
+          <p className="eyebrow mb-[clamp(0.85rem,1.9svh,1.25rem)] md:mb-8">{t.hero.eyebrow}</p>
+          <h1 className="display text-bone">
+            <span className="block text-[clamp(2.5rem,min(15vw,7.1svh),4.6rem)] md:text-[11.5vw] lg:text-[9.5rem]">
+              {t.hero.line1}
+            </span>
+            {t.hero.line2 ? (
+              <span className="block ps-[0.12em] text-[clamp(2.5rem,min(15vw,7.1svh),4.6rem)] text-bone/45 md:text-[11.5vw] lg:text-[9.5rem]">
+                {t.hero.line2}
+              </span>
+            ) : null}
+            <span
+              className="block text-[clamp(2.5rem,min(15vw,7.1svh),4.6rem)] md:text-[11.5vw] lg:text-[9.5rem]"
+              style={{
+                background: 'linear-gradient(96deg,#E0C286 0%,#C2A15C 42%,#8E7338 100%)',
+                WebkitBackgroundClip: 'text',
+                backgroundClip: 'text',
+                color: 'transparent',
+              }}
+            >
+              {t.hero.line3}
+            </span>
+          </h1>
+
+          <p className="mt-[clamp(1.1rem,2.4svh,1.7rem)] max-w-[30ch] text-[13.5px] leading-[1.65] text-bone-dim md:mt-10 md:max-w-md md:text-[15px]">
+            {t.hero.sub}
+          </p>
+
+          <div className="mt-[clamp(1.4rem,3.2svh,2.2rem)] flex items-center gap-5 md:mt-10">
+            <Link href={`/${locale}/shop`} className="btn-brass">
+              {t.hero.cta}
+            </Link>
+          </div>
+        </div>
+      </div>
 
       {/* ---- GARMENT STAGE ----
-           Desktop sets the garment beside the headline. On mobile there is no room for
-           that, so it is anchored to the bottom and the copy to the top — overlapping them
-           makes both the type and the flame logo unreadable. */}
-      <div className="perspective-hero absolute inset-0 z-10 flex items-end justify-center pb-4 md:items-center md:justify-end md:pb-0 md:pe-[5%]">
+           Mobile stacks in normal flow: the copy takes the height it needs and the garment
+           takes whatever is left, so the two can never overlap and the garment can never be
+           clipped by the viewport. Desktop goes back to an absolute overlay beside the type. */}
+      <div
+        className="perspective-hero relative z-10 flex min-h-0 w-full flex-1 items-end justify-center
+                   pb-[max(1.25rem,env(safe-area-inset-bottom))]
+                   md:absolute md:inset-0 md:flex-none md:items-center md:justify-end md:pb-0 md:pe-[5%]"
+      >
         <div
           ref={tiltRef}
-          className="preserve-3d flex h-full w-full items-end justify-center will-change-transform md:items-center md:justify-end"
+          className="preserve-3d flex h-full w-full items-end justify-center will-change-transform
+                     md:items-center md:justify-end"
         >
           <div
             ref={stageRef}
-            className="preserve-3d relative aspect-square h-[42%] will-change-transform sm:h-[46%] md:h-[76%]"
+            className="preserve-3d relative h-full w-full will-change-transform
+                       md:aspect-square md:h-[76%] md:w-auto"
           >
             <div ref={hoodieRef} className="absolute inset-0">
               <img
@@ -164,7 +206,10 @@ export default function Hero({ locale }: { locale: Locale }) {
               />
             </div>
 
-            <div ref={teeRef} className="absolute inset-0">
+            {/* Hidden in CSS, not only by GSAP. With prefers-reduced-motion the effect
+                returns before it can set this, and both garments render on top of each
+                other — a tee sleeve over a hoodie sleeve. */}
+            <div ref={teeRef} className="absolute inset-0 opacity-0">
               <img
                 src="/images/aura-tshirt-real.webp"
                 alt={
@@ -173,47 +218,6 @@ export default function Hero({ locale }: { locale: Locale }) {
                 className={`${layer} garment-shadow`}
               />
             </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ---- COPY ---- */}
-      <div
-        ref={copyRef}
-        className="container-aura relative z-20 w-full self-start pt-24 md:self-center md:pt-0"
-      >
-        <div className="max-w-[46rem]">
-          <p className="eyebrow mb-4 md:mb-8">{t.hero.eyebrow}</p>
-          <h1 className="display text-bone">
-            <span className="block text-[16vw] sm:text-[15vw] md:text-[11.5vw] lg:text-[9.5rem]">
-              {t.hero.line1}
-            </span>
-            {t.hero.line2 ? (
-              <span className="block ps-[0.12em] text-[16vw] text-bone/45 sm:text-[15vw] md:text-[11.5vw] lg:text-[9.5rem]">
-                {t.hero.line2}
-              </span>
-            ) : null}
-            <span
-              className="block text-[16vw] sm:text-[15vw] md:text-[11.5vw] lg:text-[9.5rem]"
-              style={{
-                background: 'linear-gradient(96deg,#E0C286 0%,#C2A15C 42%,#8E7338 100%)',
-                WebkitBackgroundClip: 'text',
-                backgroundClip: 'text',
-                color: 'transparent',
-              }}
-            >
-              {t.hero.line3}
-            </span>
-          </h1>
-
-          <p className="mt-5 max-w-md text-[13px] leading-relaxed text-bone-dim md:mt-10 md:text-[15px]">
-            {t.hero.sub}
-          </p>
-
-          <div className="mt-6 flex items-center gap-5 md:mt-10">
-            <Link href={`/${locale}/shop`} className="btn-brass">
-              {t.hero.cta}
-            </Link>
           </div>
         </div>
       </div>
@@ -229,6 +233,70 @@ export default function Hero({ locale }: { locale: Locale }) {
       </div>
 
       <style jsx>{`
+        /* Mobile: garment sits bottom-centre, so the light pools under and around it and
+           the smoke gathers there too. The desktop values below put both to the right,
+           where the garment actually is on wide screens. Getting this wrong is what makes
+           a dark garment on a dark page look flat and unlit. */
+        /* Two layers: a warm pool behind the garment's upper body, and a deepening under
+           it. Centred any lower, the pool lights the background beside the hem and the
+           hem — the darkest part of the garment — loses its edge against it. */
+        .keylight {
+          background:
+            radial-gradient(
+              68% 30% at 50% 58%,
+              rgba(194, 161, 92, 0.26) 0%,
+              rgba(194, 161, 92, 0.09) 44%,
+              transparent 74%
+            ),
+            radial-gradient(
+              120% 26% at 50% 104%,
+              rgba(0, 0, 0, 0.72) 0%,
+              rgba(0, 0, 0, 0.34) 46%,
+              transparent 78%
+            );
+        }
+        /* Atmosphere gathers behind the garment's upper body and falls away before the
+           hem. Left lower and wider, the smoke lifts the background either side of the
+           hem and the darkest part of the garment stops reading as an edge. */
+        .smoke {
+          -webkit-mask-image: radial-gradient(
+            82% 44% at 50% 56%,
+            #000 0%,
+            rgba(0, 0, 0, 0.5) 44%,
+            transparent 78%
+          );
+          mask-image: radial-gradient(
+            82% 44% at 50% 56%,
+            #000 0%,
+            rgba(0, 0, 0, 0.5) 44%,
+            transparent 78%
+          );
+        }
+        @media (min-width: 768px) {
+          .keylight {
+            background: radial-gradient(
+              38% 46% at 66% 46%,
+              rgba(194, 161, 92, 0.18) 0%,
+              rgba(194, 161, 92, 0.05) 45%,
+              transparent 72%
+            );
+          }
+          .smoke {
+            -webkit-mask-image: radial-gradient(
+              70% 60% at 68% 52%,
+              #000 0%,
+              rgba(0, 0, 0, 0.5) 48%,
+              transparent 78%
+            );
+            mask-image: radial-gradient(
+              70% 60% at 68% 52%,
+              #000 0%,
+              rgba(0, 0, 0, 0.5) 48%,
+              transparent 78%
+            );
+          }
+        }
+
         .scroll-dash {
           animation: dash 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
         }
