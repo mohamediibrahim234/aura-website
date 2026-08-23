@@ -6,17 +6,10 @@ import { useRouter } from 'next/navigation';
 import { getDict, type Locale } from '@/lib/i18n';
 import { useCart } from '@/store/useCart';
 import { useShop } from '@/store/useShop';
-import {
-  cartTotals,
-  formatPrice,
-  isValidEgyptPhone,
-  isValidEmail,
-  orderNumber,
-  resolveLines,
-  validateCoupon,
-} from '@/lib/shop';
+import { formatPrice, isValidEgyptPhone, isValidEmail, resolveLines, shippingFor } from '@/lib/shop';
+import { checkCoupon } from '@/lib/couponClient';
 import { GOVERNORATES } from '@/lib/seed';
-import type { Order, PaymentMethod } from '@/lib/types';
+import type { PaymentMethod, Product } from '@/lib/types';
 import PageHeading from '@/components/PageHeading';
 import { OrderSummary } from '../cart/CartClient';
 
@@ -65,21 +58,21 @@ function Field({
   );
 }
 
-export default function CheckoutClient({ locale }: { locale: Locale }) {
+/** `products` comes from the server component — same Supabase/ISR pattern as the shop
+ *  grid and cart page. */
+export default function CheckoutClient({ locale, products }: { locale: Locale; products: Product[] }) {
   const t = getDict(locale);
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
   const { lines, couponCode, clear } = useCart();
-  const products = useShop((s) => s.products);
-  const coupons = useShop((s) => s.coupons);
   const user = useShop((s) => s.user);
-  const addOrder = useShop((s) => s.addOrder);
-  const consumeCoupon = useShop((s) => s.consumeCoupon);
+  const addMyOrderNumber = useShop((s) => s.addMyOrderNumber);
 
   const [payment, setPayment] = useState<PaymentMethod>('visa');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [f, setF] = useState({
     fullName: '',
@@ -101,8 +94,29 @@ export default function CheckoutClient({ locale }: { locale: Locale }) {
   }, [user]);
 
   const resolved = resolveLines(lines, products);
-  const applied = couponCode ? validateCoupon(couponCode, coupons).coupon : null;
-  const { subtotal, discount, shipping, total } = cartTotals(resolved, applied);
+  const subtotal = resolved.reduce((a, r) => a + r.lineTotal, 0);
+
+  // Live-checked against the DB, same pattern and same reason as the cart page: there is
+  // no anon-readable coupons table, and a stored code could have changed since it was
+  // applied. This only ever affects what's SHOWN here — /api/checkout re-validates the
+  // code itself and is the number that actually gets charged.
+  const [discount, setDiscount] = useState(0);
+  useEffect(() => {
+    if (!couponCode) {
+      setDiscount(0);
+      return;
+    }
+    let cancelled = false;
+    checkCoupon(couponCode, subtotal).then((r) => {
+      if (!cancelled) setDiscount(r.error ? 0 : r.discount);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [couponCode, subtotal]);
+
+  const shipping = shippingFor(subtotal - discount);
+  const total = subtotal - discount + shipping;
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     setF((s) => ({ ...s, [k]: e.target.value }));
@@ -141,47 +155,52 @@ export default function CheckoutClient({ locale }: { locale: Locale }) {
       return;
     }
     setSubmitting(true);
+    setSubmitError(null);
 
     const gov = GOVERNORATES.find((g) => g.en === f.governorate);
-    const order: Order = {
-      id: orderNumber(),
-      createdAt: new Date().toISOString(),
-      items: resolved.map((r) => ({
-        productId: r.product.id,
-        nameEn: r.product.nameEn,
-        nameAr: r.product.nameAr,
-        image: r.colour.image,
-        colourNameEn: r.colour.nameEn,
-        colourNameAr: r.colour.nameAr,
-        sizeLabel: r.size.label,
-        qty: r.line.qty,
-        unitPrice: r.product.price,
-      })),
-      subtotal,
-      discount,
-      shipping,
-      total,
-      couponCode: applied?.code,
-      payment,
-      // Only the last 4 is ever retained. A real integration would tokenise via the
-      // gateway (Paymob / Fawry) and this field would come back from them.
-      cardLast4: payment === 'visa' ? f.cardNumber.replace(/\s/g, '').slice(-4) : undefined,
-      vodafoneNumber: payment === 'vodafone' ? f.vodafoneNumber : undefined,
-      address: {
-        fullName: f.fullName,
-        phone: f.phone,
-        email: f.email,
-        governorate: locale === 'ar' && gov ? gov.ar : f.governorate,
-        city: f.city,
-        street: f.street,
-        notes: f.notes || undefined,
-      },
-      status: 'pending',
-      userEmail: user?.email ?? f.email,
-    };
 
-    addOrder(order);
-    if (applied) consumeCoupon(applied.code);
+    // The server rebuilds price, stock, and the coupon discount from the database — see
+    // /api/checkout and place_order() in supabase/migrations/0001_init.sql. Nothing here
+    // is trusted for what actually gets charged; this is only the cart selection.
+    let res: Response;
+    try {
+      res = await fetch('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: lines.map((l) => ({
+            productId: l.productId,
+            colourId: l.colourId,
+            sizeId: l.sizeId,
+            qty: l.qty,
+          })),
+          couponCode: couponCode || null,
+          paymentMethod: payment,
+          cardLast4: payment === 'visa' ? f.cardNumber.replace(/\s/g, '').slice(-4) : null,
+          vodafoneNumber: payment === 'vodafone' ? f.vodafoneNumber : null,
+          fullName: f.fullName,
+          phone: f.phone,
+          email: f.email || null,
+          governorate: locale === 'ar' && gov ? gov.ar : f.governorate,
+          city: f.city,
+          street: f.street,
+          notes: f.notes || null,
+        }),
+      });
+    } catch {
+      setSubmitting(false);
+      setSubmitError(t.checkout.orderFailed);
+      return;
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setSubmitting(false);
+      setSubmitError(data.error || t.checkout.orderFailed);
+      return;
+    }
+
+    addMyOrderNumber(data.orderNumber);
     clear();
 
     // Notify the admin. Deliberately not awaited into the success path and never allowed
@@ -191,12 +210,12 @@ export default function CheckoutClient({ locale }: { locale: Locale }) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        id: order.id,
-        createdAt: order.createdAt,
+        id: data.orderNumber,
+        createdAt: new Date().toISOString(),
         subtotal,
         discount,
         shipping,
-        total,
+        total: data.total ?? total,
         currency: 'EGP',
         payment: payment === 'visa' ? 'Visa (card)' : 'Vodafone Cash',
         customer: {
@@ -218,8 +237,16 @@ export default function CheckoutClient({ locale }: { locale: Locale }) {
       }),
     }).catch(() => {});
 
-    await new Promise((r) => setTimeout(r, 700));
-    router.push(`/${locale}/order/${order.id}`);
+    // A real, configured Paymob gateway hands back a checkout URL (card iframe or
+    // wallet OTP redirect) — send the customer there to actually pay. Unset/pending
+    // gateway secrets, or the Edge Function being unreachable, both fall back to
+    // today's demo behavior: straight to the confirmation page, order left `pending`
+    // for an admin to mark paid manually.
+    if (data.checkoutUrl && !data.paymentPending) {
+      window.location.href = data.checkoutUrl;
+      return;
+    }
+    router.push(`/${locale}/order/${data.orderNumber}`);
   }
 
   if (!mounted) {
@@ -471,6 +498,11 @@ export default function CheckoutClient({ locale }: { locale: Locale }) {
               shipping={shipping}
               total={total}
             >
+              {submitError && (
+                <p role="alert" className="mt-5 text-[13px] leading-relaxed text-brass">
+                  {submitError}
+                </p>
+              )}
               <button type="submit" disabled={submitting} className="btn-brass mt-7 w-full">
                 {submitting ? t.checkout.placing : t.checkout.placeOrder}
               </button>

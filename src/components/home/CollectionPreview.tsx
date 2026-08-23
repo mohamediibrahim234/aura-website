@@ -2,14 +2,18 @@
 
 import Link from 'next/link';
 import { getDict, type Locale } from '@/lib/i18n';
-import { useShop } from '@/store/useShop';
+import type { Product } from '@/lib/types';
 import ProductCard from '../ProductCard';
 import Reveal from '../Reveal';
 
-export default function CollectionPreview({ locale }: { locale: Locale }) {
+export default function CollectionPreview({
+  locale,
+  featured,
+}: {
+  locale: Locale;
+  featured: Product[];
+}) {
   const t = getDict(locale);
-  const products = useShop((s) => s.products);
-  const featured = products.filter((p) => p.featured).slice(0, 4);
 
   return (
     <section className="container-aura py-28 md:py-40">

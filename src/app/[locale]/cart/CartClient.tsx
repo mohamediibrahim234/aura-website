@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { getDict, type Locale } from '@/lib/i18n';
+import type { Product } from '@/lib/types';
 import { useCart } from '@/store/useCart';
-import { useShop } from '@/store/useShop';
-import { cartTotals, formatPrice, resolveLines, validateCoupon, type CouponError } from '@/lib/shop';
+import { formatPrice, resolveLines, shippingFor, type CouponError } from '@/lib/shop';
+import { checkCoupon, type CouponCheck } from '@/lib/couponClient';
 import { FREE_SHIPPING_OVER } from '@/lib/seed';
 import PageHeading from '@/components/PageHeading';
 
@@ -51,38 +52,68 @@ export function OrderSummary({
   );
 }
 
-export default function CartClient({ locale }: { locale: Locale }) {
+/**
+ * `products` comes from the server component (Supabase, ISR — same pattern as the shop
+ * grid). Coupons do NOT: there is no anon-readable coupons table by design (see
+ * supabase/migrations/0001_init.sql), so a code is checked one at a time against
+ * /api/coupons/validate rather than the whole table being fetched into the page.
+ */
+export default function CartClient({ locale, products }: { locale: Locale; products: Product[] }) {
   const t = getDict(locale);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
   const { lines, setQty, remove, couponCode, setCoupon } = useCart();
-  const products = useShop((s) => s.products);
-  const coupons = useShop((s) => s.coupons);
 
   const [code, setCode] = useState('');
-  const [err, setErr] = useState<CouponError>(null);
+  // Silent: re-checks a coupon persisted from a previous visit (useCart is
+  // localStorage-backed) against the live table, since it could since have expired,
+  // been deactivated, or hit its usage limit. Only ever affects the discount shown —
+  // never surfaces an error message on its own, matching the original behavior of
+  // silently dropping a stale coupon rather than greeting a returning visitor with one.
+  const [live, setLive] = useState<CouponCheck | null>(null);
+  // Set only by an explicit `apply()` submit — this is what couponMsg reads.
+  const [submitErr, setSubmitErr] = useState<CouponError>(null);
 
   const resolved = resolveLines(lines, products);
-  const applied = couponCode ? validateCoupon(couponCode, coupons).coupon : null;
-  const { subtotal, discount, shipping, total } = cartTotals(resolved, applied);
+  const subtotal = resolved.reduce((a, r) => a + r.lineTotal, 0);
 
-  function apply(e: React.FormEvent) {
+  useEffect(() => {
+    if (!couponCode) {
+      setLive(null);
+      return;
+    }
+    let cancelled = false;
+    checkCoupon(couponCode, subtotal).then((r) => {
+      if (!cancelled) setLive(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [couponCode, subtotal]);
+
+  const discount = live?.error ? 0 : (live?.discount ?? 0);
+  const shipping = shippingFor(subtotal - discount);
+  const total = subtotal - discount + shipping;
+  const applied = live && !live.error ? { code: live.code! } : null;
+
+  async function apply(e: React.FormEvent) {
     e.preventDefault();
-    const { coupon, error } = validateCoupon(code, coupons);
-    setErr(error);
-    if (coupon) {
-      setCoupon(coupon.code);
+    const r = await checkCoupon(code, subtotal);
+    setSubmitErr(r.error);
+    if (!r.error && r.code) {
+      setLive(r);
+      setCoupon(r.code);
       setCode('');
     }
   }
 
   const couponMsg =
-    err === 'invalid'
+    submitErr === 'invalid'
       ? t.cart.couponInvalid
-      : err === 'expired'
+      : submitErr === 'expired'
         ? t.cart.couponExpired
-        : err === 'usedUp'
+        : submitErr === 'usedUp'
           ? t.cart.couponUsedUp
           : null;
 
@@ -203,7 +234,7 @@ export default function CartClient({ locale }: { locale: Locale }) {
                   value={code}
                   onChange={(e) => {
                     setCode(e.target.value);
-                    setErr(null);
+                    setSubmitErr(null);
                   }}
                   placeholder="AURA10"
                   className="field flex-1 uppercase"

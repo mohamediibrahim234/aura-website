@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { arabic, body, display } from '@/lib/fonts';
 import { dir, getDict, isLocale, locales, type Locale } from '@/lib/i18n';
+import { anonClient } from '@/lib/supabase/server';
 import SmoothScroll from '@/components/SmoothScroll';
 import LivingBackground from '@/components/LivingBackground';
 import ScrollProgressLine from '@/components/ScrollProgressLine';
@@ -10,6 +11,16 @@ import Footer from '@/components/Footer';
 import WhatsAppButton from '@/components/WhatsAppButton';
 import Toaster from '@/components/Toaster';
 import Analytics from '@/components/Analytics';
+
+// Social links change rarely (an admin editing them), so they're cached like any other
+// catalogue read rather than fetched fresh on every single page in the site.
+export const revalidate = 60;
+
+async function getSocials() {
+  const { data, error } = await anonClient().from('social_links').select('*').order('sort_order');
+  if (error) return [];
+  return data;
+}
 
 export function generateStaticParams() {
   return locales.map((locale) => ({ locale }));
@@ -40,7 +51,7 @@ export async function generateMetadata({
   };
 }
 
-export default function LocaleLayout({
+export default async function LocaleLayout({
   children,
   params,
 }: {
@@ -50,6 +61,7 @@ export default function LocaleLayout({
   if (!isLocale(params.locale)) notFound();
   const locale = params.locale as Locale;
   const t = getDict(locale);
+  const socials = await getSocials();
 
   return (
     <html
@@ -73,7 +85,7 @@ export default function LocaleLayout({
           <main id="main" className="relative z-10">
             {children}
           </main>
-          <Footer locale={locale} />
+          <Footer locale={locale} socials={socials} />
         </SmoothScroll>
 
         <WhatsAppButton locale={locale} />

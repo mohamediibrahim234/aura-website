@@ -19,5 +19,9 @@
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules"]
+  // supabase/functions/ runs on Deno, not Node — it uses Deno.* globals and npm:/.ts
+  // import specifiers this (Next.js/Node) TypeScript project doesn't understand and
+  // was never meant to. `supabase functions deploy` type-checks it with Deno's own
+  // toolchain; excluding it here is what keeps that separation, not an oversight.
+  "exclude": ["node_modules", "supabase/functions"]
 }

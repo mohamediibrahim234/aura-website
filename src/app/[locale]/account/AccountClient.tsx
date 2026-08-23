@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { getDict, type Locale } from '@/lib/i18n';
 import { useShop } from '@/store/useShop';
 import { formatPrice } from '@/lib/shop';
+import type { Order } from '@/lib/types';
 import PageHeading from '@/components/PageHeading';
 
 const STATUS_TONE: Record<string, string> = {
@@ -22,7 +23,40 @@ export default function AccountClient({ locale }: { locale: Locale }) {
 
   const user = useShop((s) => s.user);
   const logout = useShop((s) => s.logout);
-  const orders = useShop((s) => s.orders);
+  const myOrderNumbers = useShop((s) => s.myOrderNumbers);
+
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(true);
+
+  // See the comment on `myOrderNumbers` in useShop.ts: this only ever asks for orders
+  // THIS browser recorded placing, never "everything for this email" — orders now live
+  // in one shared table, and the latter would let anyone browse another customer's
+  // order history just by knowing their email.
+  useEffect(() => {
+    if (!mounted || !user || myOrderNumbers.length === 0) {
+      setLoadingOrders(false);
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/orders/lookup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderNumbers: myOrderNumbers }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled) {
+          setOrders(data.orders ?? []);
+          setLoadingOrders(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingOrders(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mounted, user, myOrderNumbers]);
 
   if (!mounted) {
     return (
@@ -51,8 +85,6 @@ export default function AccountClient({ locale }: { locale: Locale }) {
     );
   }
 
-  const mine = orders.filter((o) => !o.userEmail || o.userEmail === user.email);
-
   return (
     <div className="container-aura pb-32">
       <div className="pb-12 pt-36 md:pb-16 md:pt-44">
@@ -74,7 +106,11 @@ export default function AccountClient({ locale }: { locale: Locale }) {
 
       <h2 className="eyebrow mb-7">{t.account.orders}</h2>
 
-      {mine.length === 0 ? (
+      {loadingOrders ? (
+        <div className="border border-bone/[0.08] px-8 py-16 text-[14px] text-bone-faint md:px-14 md:py-20">
+          {t.account.loading}
+        </div>
+      ) : orders.length === 0 ? (
         <div className="flex flex-col items-start gap-4 border border-bone/[0.08] px-8 py-16 md:px-14 md:py-20">
           <p className="text-[18px] text-bone/80">{t.account.noOrders}</p>
           <p className="text-[14px] text-bone-faint">{t.account.noOrdersHint}</p>
@@ -84,7 +120,7 @@ export default function AccountClient({ locale }: { locale: Locale }) {
         </div>
       ) : (
         <ul className="border-t border-bone/[0.1]">
-          {mine.map((o) => (
+          {orders.map((o) => (
             <li key={o.id} className="border-b border-bone/[0.1] py-6">
               <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
                 <div className="flex items-center gap-4">

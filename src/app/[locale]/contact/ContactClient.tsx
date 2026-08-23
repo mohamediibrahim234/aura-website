@@ -3,14 +3,14 @@
 import { useState } from 'react';
 import { getDict, type Locale } from '@/lib/i18n';
 import { useShop } from '@/store/useShop';
+import type { SocialLink } from '@/lib/types';
 import { WHATSAPP_NUMBER } from '@/lib/seed';
 import { SocialIcon } from '@/components/Icons';
 import PageHeading from '@/components/PageHeading';
 import Reveal from '@/components/Reveal';
 
-export default function ContactClient({ locale }: { locale: Locale }) {
+export default function ContactClient({ locale, socials }: { locale: Locale; socials: SocialLink[] }) {
   const t = getDict(locale);
-  const socials = useShop((s) => s.socials);
   const addNotify = useShop((s) => s.addNotify);
   const [val, setVal] = useState('');
   const [done, setDone] = useState(false);

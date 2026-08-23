@@ -1,18 +1,31 @@
 import { getDict, isLocale, type Locale } from '@/lib/i18n';
+import { anonClient } from '@/lib/supabase/server';
+import { PRODUCT_SELECT, mapDbProductToProduct, type DbProductRow } from '@/lib/supabase/mappers';
 import Hero from '@/components/Hero';
 import Marquee from '@/components/home/Marquee';
 import CollectionPreview from '@/components/home/CollectionPreview';
 import StoryTeaser from '@/components/home/StoryTeaser';
 
-export default function HomePage({ params }: { params: { locale: string } }) {
+export const revalidate = 60;
+
+export default async function HomePage({ params }: { params: { locale: string } }) {
   const locale = (isLocale(params.locale) ? params.locale : 'en') as Locale;
   const t = getDict(locale);
+
+  const { data, error } = await anonClient()
+    .from('products')
+    .select(PRODUCT_SELECT)
+    .eq('featured', true)
+    .limit(4);
+  if (error) throw new Error(`home: failed to load featured products — ${error.message}`);
+
+  const featured = ((data ?? []) as unknown as DbProductRow[]).map(mapDbProductToProduct);
 
   return (
     <>
       <Hero locale={locale} />
       <Marquee locale={locale} />
-      <CollectionPreview locale={locale} />
+      <CollectionPreview locale={locale} featured={featured} />
       <StoryTeaser locale={locale} />
 
       {/* closing statement */}

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { getDict, type Locale } from '@/lib/i18n';
 import { useShop } from '@/store/useShop';
 import { formatPrice, totalStock } from '@/lib/shop';
-import type { Coupon, OrderStatus, Product, SocialLink } from '@/lib/types';
+import type { Coupon, Order, OrderStatus, Product, SocialLink } from '@/lib/types';
 import { categories } from '@/lib/seed';
 import PageHeading from '@/components/PageHeading';
 import ImageUpload from '@/components/admin/ImageUpload';
@@ -12,6 +12,16 @@ import AboutEditor from '@/components/admin/AboutEditor';
 import AccountSettings from '@/components/admin/AccountSettings';
 import AdminAccounts from '@/components/admin/AdminAccounts';
 import { Cross } from '@/components/Icons';
+
+/** The orders list carries the real DB uuid alongside the display `Order` (whose `id`
+ *  is the customer-facing order number) — PATCH /api/admin/orders needs the uuid. */
+type AdminOrder = Order & { _dbId: string };
+
+async function getJSON<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || res.statusText);
+  return res.json();
+}
 
 const STATUSES: OrderStatus[] = ['pending', 'paid', 'shipped', 'completed', 'cancelled'];
 const STOCK_IMAGES = [
@@ -42,10 +52,111 @@ export default function AdminClient({
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  const s = useShop();
+  const notifies = useShop((s) => s.notifies);
   const [tab, setTab] = useState<Tab>('overview');
   const [email, setEmail] = useState(adminEmail);
   const [editing, setEditing] = useState<Product | null>(null);
+
+  // Products, coupons, orders and social links now live in Postgres — see
+  // src/app/api/admin/{products,coupons,orders,socials}/route.ts. Each tab fetches its
+  // own resource lazily on first visit rather than all four loading up front, since a
+  // given admin session usually only touches one or two of these in a sitting.
+  const [products, setProducts] = useState<Product[] | null>(null);
+  const [coupons, setCoupons] = useState<Coupon[] | null>(null);
+  const [socials, setSocials] = useState<SocialLink[] | null>(null);
+  const [orders, setOrders] = useState<AdminOrder[] | null>(null);
+
+  const loadProducts = () => getJSON<{ products: Product[] }>('/api/admin/products').then((d) => setProducts(d.products));
+  const loadCoupons = () => getJSON<{ coupons: Coupon[] }>('/api/admin/coupons').then((d) => setCoupons(d.coupons));
+  const loadSocials = () => getJSON<{ socials: SocialLink[] }>('/api/admin/socials').then((d) => setSocials(d.socials));
+  const loadOrders = () => getJSON<{ orders: AdminOrder[] }>('/api/admin/orders').then((d) => setOrders(d.orders));
+
+  useEffect(() => {
+    if (tab === 'products' && products === null) loadProducts();
+    if (tab === 'coupons' && coupons === null) loadCoupons();
+    if (tab === 'socials' && socials === null) loadSocials();
+    if ((tab === 'orders' || tab === 'overview') && orders === null) loadOrders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  async function saveProduct(p: Product) {
+    const res = await fetch('/api/admin/products', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(p),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Could not save the product.');
+      return;
+    }
+    await loadProducts();
+  }
+  async function deleteProduct(id: string) {
+    await fetch('/api/admin/products', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    setProducts((p) => p?.filter((x) => x.id !== id) ?? null);
+  }
+
+  async function saveCoupon(c: Coupon) {
+    const res = await fetch('/api/admin/coupons', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(c),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Could not save the coupon.');
+      return;
+    }
+    await loadCoupons();
+  }
+  async function deleteCoupon(id: string) {
+    await fetch('/api/admin/coupons', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    setCoupons((c) => c?.filter((x) => x.id !== id) ?? null);
+  }
+
+  async function saveSocial(social: SocialLink) {
+    const res = await fetch('/api/admin/socials', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(social),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Could not save the link.');
+      return;
+    }
+    await loadSocials();
+  }
+  async function deleteSocial(id: string) {
+    await fetch('/api/admin/socials', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    setSocials((s) => s?.filter((x) => x.id !== id) ?? null);
+  }
+
+  async function setOrderStatus(dbId: string, status: OrderStatus) {
+    setOrders((os) => os?.map((o) => (o._dbId === dbId ? { ...o, status } : o)) ?? null);
+    const res = await fetch('/api/admin/orders', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: dbId, status }),
+    });
+    // Cancelling restores stock server-side; refetch so the orders list (and any admin
+    // looking at Products) reflects it rather than showing a status change with no
+    // visible cause.
+    if (status === 'cancelled' && res.ok) await loadOrders();
+  }
 
   async function logout() {
     await fetch('/api/admin/logout', { method: 'POST' });
@@ -54,7 +165,7 @@ export default function AdminClient({
   }
 
   const stats = useMemo(() => {
-    const paid = s.orders.filter((o) => o.status !== 'cancelled');
+    const paid = (orders ?? []).filter((o) => o.status !== 'cancelled');
     const revenue = paid.reduce((a, o) => a + o.total, 0);
     const units = paid.reduce((a, o) => a + o.items.reduce((b, i) => b + i.qty, 0), 0);
     return {
@@ -63,7 +174,7 @@ export default function AdminClient({
       units,
       avg: paid.length ? Math.round(revenue / paid.length) : 0,
     };
-  }, [s.orders]);
+  }, [orders]);
 
   if (!mounted) {
     return (
@@ -93,14 +204,6 @@ export default function AdminClient({
           <span className="text-[11px] text-bone-faint" dir="ltr">
             {email}
           </span>
-          <button
-            onClick={() => {
-              if (confirm(t.admin.resetConfirm)) s.resetDemo();
-            }}
-            className="text-[11px] uppercase tracking-wide2 text-bone-faint hover:text-brass"
-          >
-            {t.admin.reset}
-          </button>
           <button
             onClick={logout}
             className="text-[11px] uppercase tracking-wide2 text-bone-dim hover:text-brass"
@@ -137,13 +240,13 @@ export default function AdminClient({
               <p className="mt-3 font-display text-[24px] text-brass md:text-[30px]">{c.v}</p>
             </div>
           ))}
-          {s.notifies.length > 0 && (
+          {notifies.length > 0 && (
             <div className="col-span-2 border border-bone/[0.1] p-6 lg:col-span-4">
               <p className="text-[10px] uppercase tracking-wide2 text-bone-faint">
-                Notify / newsletter list ({s.notifies.length})
+                Notify / newsletter list ({notifies.length})
               </p>
               <ul className="mt-4 flex flex-wrap gap-2">
-                {s.notifies.slice(0, 24).map((n) => (
+                {notifies.slice(0, 24).map((n) => (
                   <li key={n.id} className="border border-bone/[0.12] px-3 py-1.5 text-[12px] text-bone-dim">
                     {n.contact}
                     <span className="ms-2 text-bone-faint">{n.source}</span>
@@ -156,30 +259,40 @@ export default function AdminClient({
       )}
 
       {tab === 'products' && (
-        <ProductsTab
-          locale={locale}
-          editing={editing}
-          setEditing={setEditing}
-          products={s.products}
-          onSave={s.upsertProduct}
-          onDelete={s.deleteProduct}
-        />
+        products === null ? (
+          <p className="text-[13px] text-bone-faint">{t.admin.loading}</p>
+        ) : (
+          <ProductsTab
+            locale={locale}
+            editing={editing}
+            setEditing={setEditing}
+            products={products}
+            onSave={saveProduct}
+            onDelete={deleteProduct}
+          />
+        )
       )}
 
       {tab === 'coupons' && (
-        <CouponsTab locale={locale} coupons={s.coupons} onSave={s.upsertCoupon} onDelete={s.deleteCoupon} />
+        coupons === null ? (
+          <p className="text-[13px] text-bone-faint">{t.admin.loading}</p>
+        ) : (
+          <CouponsTab locale={locale} coupons={coupons} onSave={saveCoupon} onDelete={deleteCoupon} />
+        )
       )}
 
       {tab === 'orders' && (
         <div>
-          {s.orders.length === 0 ? (
+          {orders === null ? (
+            <p className="text-[13px] text-bone-faint">{t.admin.loading}</p>
+          ) : orders.length === 0 ? (
             <p className="border border-bone/[0.08] px-8 py-16 text-[15px] text-bone-faint">
               {t.admin.noOrders}
             </p>
           ) : (
             <ul className="border-t border-bone/[0.1]">
-              {s.orders.map((o) => (
-                <li key={o.id} className="flex flex-wrap items-center justify-between gap-5 border-b border-bone/[0.1] py-5">
+              {orders.map((o) => (
+                <li key={o._dbId} className="flex flex-wrap items-center justify-between gap-5 border-b border-bone/[0.1] py-5">
                   <div>
                     <p className="text-[14px] text-bone">{o.id}</p>
                     <p className="mt-1 text-[12px] text-bone-faint">
@@ -191,7 +304,7 @@ export default function AdminClient({
                     <span className="text-[15px] text-brass">{formatPrice(o.total, locale)}</span>
                     <select
                       value={o.status}
-                      onChange={(e) => s.setOrderStatus(o.id, e.target.value as OrderStatus)}
+                      onChange={(e) => setOrderStatus(o._dbId, e.target.value as OrderStatus)}
                       className="border border-bone/20 bg-transparent px-3 py-2 text-[12px] text-bone [&>option]:bg-ink-700"
                     >
                       {STATUSES.map((st) => (
@@ -218,7 +331,11 @@ export default function AdminClient({
       )}
 
       {tab === 'socials' && (
-        <SocialsTab locale={locale} socials={s.socials} onSave={s.upsertSocial} onDelete={s.deleteSocial} />
+        socials === null ? (
+          <p className="text-[13px] text-bone-faint">{t.admin.loading}</p>
+        ) : (
+          <SocialsTab locale={locale} socials={socials} onSave={saveSocial} onDelete={deleteSocial} />
+        )
       )}
     </div>
   );
@@ -228,7 +345,9 @@ export default function AdminClient({
 
 function blankProduct(): Product {
   return {
-    id: `p-${uid()}`,
+    // Empty id is the "this is a new product" sentinel for POST /api/admin/products —
+    // it inserts rather than updates when id is falsy, and returns the real DB id.
+    id: '',
     slug: `new-piece-${uid()}`,
     nameEn: 'New piece',
     nameAr: 'قطعة جديدة',

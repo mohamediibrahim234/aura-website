@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { getDict, type Locale } from '@/lib/i18n';
-import { useShop } from '@/store/useShop';
+import type { Product } from '@/lib/types';
 import { colourStock, isSoldOut, stockFor } from '@/lib/shop';
 import ProductCard from '@/components/ProductCard';
 import Swatch from '@/components/Swatch';
@@ -11,9 +11,15 @@ import Reveal from '@/components/Reveal';
 
 type Tab = 'all' | 'hoodies' | 'tees';
 
-export default function ShopClient({ locale }: { locale: Locale }) {
+/**
+ * `products` comes from the server component (`page.tsx`), which reads Supabase with
+ * ISR — this component just filters/renders, same as when it read from the Zustand
+ * store. Filtering/sorting stays client-side: with a catalogue this size a round trip
+ * per filter click would be slower and worse offline than filtering an already-fetched
+ * array in memory.
+ */
+export default function ShopClient({ locale, products }: { locale: Locale; products: Product[] }) {
   const t = getDict(locale);
-  const products = useShop((s) => s.products);
 
   const [tab, setTab] = useState<Tab>('all');
   const [colour, setColour] = useState<string | null>(null);

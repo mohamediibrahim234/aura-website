@@ -125,6 +125,8 @@ export function update<T>(fn: (db: Db) => T | Promise<T>): Promise<T> {
  *   - Lockout counters are per-process, so an attacker hitting N instances effectively
  *     gets N times the allowance. Move `attempts` to shared storage first.
  *
- * Products, orders and customer records are a separate migration — they are still in
- * localStorage and were never part of this store.
+ * Products, orders, coupons and social links have already moved — to Postgres via
+ * Supabase, not to this store. See "Database (Supabase)" in README.md. This file only
+ * ever held admin credentials, sessions and login/reset throttling, and that was a
+ * deliberate scope decision made when that migration happened, not an oversight.
  */

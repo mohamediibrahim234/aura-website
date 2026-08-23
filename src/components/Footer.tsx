@@ -4,11 +4,12 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { getDict, type Locale } from '@/lib/i18n';
 import { useShop } from '@/store/useShop';
+import type { SocialLink } from '@/lib/types';
 import { SocialIcon } from './Icons';
 
-export default function Footer({ locale }: { locale: Locale }) {
+/** `socials` comes from the layout (server component, Supabase, ISR) — see layout.tsx. */
+export default function Footer({ locale, socials }: { locale: Locale; socials: SocialLink[] }) {
   const t = getDict(locale);
-  const socials = useShop((s) => s.socials);
   const addNotify = useShop((s) => s.addNotify);
   const [val, setVal] = useState('');
   const [done, setDone] = useState(false);

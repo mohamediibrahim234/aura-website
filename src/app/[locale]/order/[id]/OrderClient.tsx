@@ -3,36 +3,56 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { getDict, type Locale } from '@/lib/i18n';
-import { useShop } from '@/store/useShop';
 import { formatPrice } from '@/lib/shop';
+import type { Order, OrderStatus } from '@/lib/types';
 import { WHATSAPP_NUMBER } from '@/lib/seed';
-import PageHeading from '@/components/PageHeading';
 
-export default function OrderClient({ locale, id }: { locale: Locale; id: string }) {
+const POLL_MS = 5000;
+const MAX_POLLS = 60; // ~5 minutes, then stop — a customer isn't watching forever
+
+/**
+ * `order` comes from the server component, fetched by order_number — a genuinely
+ * missing order 404s in page.tsx before this ever renders, so there is no more
+ * "wait for hydration, then maybe 404" guard here.
+ *
+ * Live status updates are polled from /api/orders/status rather than a Supabase
+ * Realtime subscription — see that route for why: `orders` has no anon SELECT policy,
+ * so a browser-side subscription would silently never fire for a guest order (every
+ * order today), and adding one would make every guest order's name/phone/address
+ * listable via the public anon key. Polling a narrow, status-only endpoint gets the
+ * same "the webhook just marked this paid" UX without that trade.
+ */
+export default function OrderClient({ locale, order: initial }: { locale: Locale; order: Order }) {
   const t = getDict(locale);
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const [status, setStatus] = useState<OrderStatus>(initial.status);
+  const order = { ...initial, status };
 
-  const order = useShop((s) => s.orders.find((o) => o.id === id));
+  useEffect(() => {
+    if (status !== 'pending') return; // nothing left to change into automatically
+    let cancelled = false;
+    let count = 0;
 
-  if (!mounted) {
-    return (
-      <div className="container-aura pb-32">
-        <PageHeading title={t.confirm.title} />
-      </div>
-    );
-  }
+    const tick = async () => {
+      if (cancelled || count++ >= MAX_POLLS) return;
+      try {
+        const res = await fetch(`/api/orders/status?orderNumber=${encodeURIComponent(initial.id)}`);
+        const data = await res.json();
+        if (!cancelled && data.status && data.status !== 'pending') {
+          setStatus(data.status);
+          return; // reached a resting state — stop polling
+        }
+      } catch {
+        /* transient network error — try again next tick */
+      }
+      if (!cancelled) timer = setTimeout(tick, POLL_MS);
+    };
 
-  if (!order) {
-    return (
-      <div className="container-aura pb-32">
-        <PageHeading title={t.notFound.title} sub={t.notFound.body} />
-        <Link href={`/${locale}/shop`} className="btn-brass">
-          {t.notFound.cta}
-        </Link>
-      </div>
-    );
-  }
+    let timer = setTimeout(tick, POLL_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [initial.id, status]);
 
   const date = new Date(order.createdAt).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', {
     day: 'numeric',

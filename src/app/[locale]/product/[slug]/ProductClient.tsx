@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import { getDict, type Locale } from '@/lib/i18n';
+import type { Product } from '@/lib/types';
 import { useShop } from '@/store/useShop';
 import { useCart } from '@/store/useCart';
 import { colourStock, formatPrice, isSoldOut, stockFor } from '@/lib/shop';
@@ -12,35 +12,32 @@ import ProductCard from '@/components/ProductCard';
 import Swatch from '@/components/Swatch';
 import Reveal from '@/components/Reveal';
 
-export default function ProductClient({ locale, slug }: { locale: Locale; slug: string }) {
+/**
+ * `product` and `related` come from the server component, which reads Supabase directly
+ * — the server can see every product now, admin-created included, so the old
+ * "wait for hydration before calling notFound()" guard (needed only because the server
+ * couldn't see localStorage-only products) is gone. A genuinely missing slug 404s via
+ * `notFound()` in `page.tsx` before this component ever renders.
+ */
+export default function ProductClient({
+  locale,
+  product,
+  related,
+}: {
+  locale: Locale;
+  product: Product;
+  related: Product[];
+}) {
   const t = getDict(locale);
-  const products = useShop((s) => s.products);
   const addNotify = useShop((s) => s.addNotify);
   const add = useCart((s) => s.add);
 
-  const product = products.find((p) => p.slug === slug);
-
-  const [colourId, setColourId] = useState(product?.colours[0]?.id ?? '');
+  const [colourId, setColourId] = useState(product.colours[0]?.id ?? '');
   const [sizeId, setSizeId] = useState<string | null>(null);
   const [qty, setQty] = useState(1);
   const [notify, setNotify] = useState('');
   const [notified, setNotified] = useState(false);
   const [touched, setTouched] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
-
-  useEffect(() => setHydrated(true), []);
-
-  const related = useMemo(
-    () => products.filter((p) => p.slug !== slug && p.category === product?.category).slice(0, 4),
-    [products, slug, product?.category]
-  );
-
-  // Admin-created products live in localStorage, which the server cannot see. Calling
-  // notFound() before hydration would 404 every product added through the admin panel.
-  if (!hydrated && !product) {
-    return <div className="container-aura min-h-[60svh] pt-36" aria-busy />;
-  }
-  if (!product) notFound();
 
   const colour = product.colours.find((c) => c.id === colourId) ?? product.colours[0];
   const soldOut = isSoldOut(product);
@@ -51,11 +48,11 @@ export default function ProductClient({ locale, slug }: { locale: Locale; slug: 
     setTouched(true);
     if (!sizeId) return;
     if (!canAdd) return;
-    add(product!.id, colour.id, sizeId, qty, available);
+    add(product.id, colour.id, sizeId, qty, available);
     toast({
       title: t.cart.added,
-      sub: `${locale === 'ar' ? product!.nameAr : product!.nameEn} — ${
-        product!.sizes.find((s) => s.id === sizeId)?.label
+      sub: `${locale === 'ar' ? product.nameAr : product.nameEn} — ${
+        product.sizes.find((s) => s.id === sizeId)?.label
       }`,
       image: colour.image,
     });
@@ -68,7 +65,7 @@ export default function ProductClient({ locale, slug }: { locale: Locale; slug: 
     addNotify({
       id: `${Date.now()}`,
       contact: notify.trim(),
-      productId: product!.id,
+      productId: product.id,
       createdAt: new Date().toISOString(),
       source: 'restock',
     });

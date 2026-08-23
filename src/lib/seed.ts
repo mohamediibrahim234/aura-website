@@ -35,6 +35,10 @@ function stock(spec: Record<string, Record<string, number>>) {
   return out;
 }
 
+// NOT wired into the running app any more — products/coupons/socials moved to Postgres
+// (see README "Database (Supabase)"). scripts/seed-supabase.mjs is a separate, faithful
+// port of this same data for seeding the real database; editing the arrays below no
+// longer changes what the storefront shows. Kept as the original design reference.
 export const seedProducts: Product[] = [
   // --- The flame-logo pieces: real product photography, shown in the hero ---
   {

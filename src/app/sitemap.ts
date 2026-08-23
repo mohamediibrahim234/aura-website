@@ -1,10 +1,10 @@
 import type { MetadataRoute } from 'next';
 import { locales } from '@/lib/i18n';
-import { seedProducts } from '@/lib/seed';
+import { anonClient } from '@/lib/supabase/server';
 
 const BASE = process.env.NEXT_PUBLIC_SITE_URL || 'https://aura.example';
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const routes = ['', '/shop', '/about', '/contact'];
 
   const pages = locales.flatMap((l) =>
@@ -15,8 +15,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
     }))
   );
 
+  // Reads the real catalogue rather than the seed data, so an admin-added product shows
+  // up here — the same class of bug as the old generateStaticParams reading seed data
+  // instead of the database.
+  const { data } = await anonClient().from('products').select('slug');
+
   const products = locales.flatMap((l) =>
-    seedProducts.map((p) => ({
+    (data ?? []).map((p) => ({
       url: `${BASE}/${l}/product/${p.slug}`,
       lastModified: new Date(),
       priority: 0.7,

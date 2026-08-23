@@ -167,14 +167,191 @@ which is why only routes leaving home were affected.
 ```
 src/app/[locale]/         en | ar, RTL handled at the layout
 src/lib/i18n.ts           both dictionaries
-src/lib/seed.ts           demo catalogue, governorates, shipping rules
-src/lib/shop.ts           pricing, coupons, stock, EG phone validation
-src/store/                cart + shop state (zustand, localStorage)
+src/lib/seed.ts           demo catalogue, governorates, shipping rules (client-side estimates)
+src/lib/shop.ts           pricing, coupons, stock, EG phone validation — pure functions,
+                          shared by the client estimate and the server routes that charge for real
+src/lib/supabase/         typed clients, hand-written Database types, Row -> Product/Order mappers
+src/store/useCart.ts      cart lines only (zustand, localStorage) — a guest cart genuinely is
+                          client-side; nothing here needs a server round trip until checkout
+src/store/useShop.ts      about copy, the local mock "account" flag, notify/newsletter capture,
+                          and myOrderNumbers (see Database section) — NOT products/coupons/
+                          orders/socials any more, see below
 src/components/           hero, living background, shell, product card
+supabase/migrations/      schema, RLS policies, the atomic checkout RPC
+supabase/functions/       Paymob Edge Functions (Deno)
 ```
 
-Products carry **unlimited** colours and sizes with stock per `colour:size` variant, so new
-categories and variants need no schema change.
+Products carry **unlimited** colours and sizes with stock per colour:size variant (now a real
+`product_variants` row, not a client-side map key), so new categories and variants need no
+schema change.
+
+## Database (Supabase)
+
+Products, variants, images, coupons, orders, order items and social links live in Postgres.
+**Admin authentication does not** — that stays exactly as described below, a deliberate
+choice made with you when this migration started, since it was already hardened and moving
+it would only re-earn guarantees it already had.
+
+### Setting up a project
+
+1. supabase.com → **New project** → note the database password (shown once).
+2. **Project Settings → API** → copy three values into `.env.local`:
+   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
+   (the last one is server-only — never put it behind `NEXT_PUBLIC_`).
+3. Apply the schema — paste `supabase/migrations/0001_init.sql` into the SQL Editor and run
+   it, or `supabase link --project-ref <ref> && supabase db push` with the CLI.
+4. Seed the demo catalogue (optional, but the storefront is empty without it):
+   `node scripts/seed-supabase.mjs` (`--reset` to wipe products/coupons/socials first).
+
+### Schema and RLS
+
+`supabase/migrations/0001_init.sql` is the full schema: `categories`, `products`,
+`product_colours`, `product_sizes`, `product_variants` (unique on `colour_id, size_id`,
+`stock_quantity` checked `>= 0`), `product_images`, `coupons`, `social_links`, `orders`,
+`order_items`.
+
+RLS is enabled on every table. The **catalogue tables have a public-read policy and no
+write policy at all** — the anon key shipped to the browser can `select`, and cannot
+`insert`/`update`/`delete` under any circumstance, regardless of what a compromised client
+sends. Every write goes through a Next.js Route Handler using the **service role key**
+(bypasses RLS by design) after `currentAdmin()` has already gated the request.
+
+**`coupons` has no anon policy at all — not even read.** A client only ever learns about
+one specific code by POSTing it to `/api/coupons/validate`, which checks it against the live
+table and returns a discount, never the table. Shipping the full coupon list to the browser
+so it could validate a code locally (the pre-migration behavior, when coupons lived in
+Zustand) would mean anyone could read every active code and its usage count out of the
+page's own JS bundle.
+
+**`orders` has no anon policy either** — `auth.uid() = user_id` never matches a guest order
+(`user_id` is `NULL`; `NULL = NULL` is not true in SQL), and every order today is a guest
+order (see "Customer accounts" below). The confirmation page and the admin orders list both
+read with the service-role client server-side instead.
+
+### The atomic checkout RPC
+
+`place_order(payload jsonb)` is what actually fixes the "don't oversell the last unit"
+problem, called from `POST /api/checkout`:
+
+1. Locks every `product_variants` row the cart touches with `SELECT ... FOR UPDATE` —
+   **before** reading its stock. Two concurrent checkouts on the last unit: the second
+   transaction's lock blocks until the first commits, then it sees the real, decremented
+   number and its own stock check fails. This is the actual fix; everything else in the
+   function is bookkeeping.
+2. Prices every line from `product_variants.price_override ?? products.price` — read fresh
+   inside the same locked transaction, never trusted from the client. `/api/checkout` itself
+   also re-resolves each `(productId, colourId, sizeId)` selection to a real variant id and
+   price before ever calling the RPC, so the client only ever supplies a selection and a
+   quantity, never a price or a variant id it invented.
+3. Inserts the order + order_items and increments the coupon's `used_count`, all in the one
+   transaction.
+
+**Deliberate deviation from a very literal read of "deduct stock in the webhook":** stock is
+deducted **at order-placement time**, inside `place_order`, not later when Paymob confirms
+payment. Deducting only at webhook time doesn't remove the race, it just moves it later and
+would need a separate stock-hold/expiry system to be race-free — real scope, and not what
+closes the problem you actually asked about. The webhook (below) only ever flips
+`pending → paid` and records the transaction id; a failed or declined payment calls the
+companion `cancel_order_and_restock(order_id)` RPC instead, which is the same function an
+admin cancelling an order from the panel calls.
+
+### What changed in the app
+
+- The shop grid and product detail page are now **async Server Components with
+  `revalidate = 60`** (ISR) instead of reading a Zustand store — `src/app/[locale]/shop/
+  page.tsx` and `.../product/[slug]/page.tsx`. The **hydration guard** that used to sit in
+  `ProductClient.tsx` (wait for hydration before calling `notFound()`, because the server
+  couldn't see localStorage-only products) is gone — the server can see every product now,
+  admin-created included, and that guard's whole reason for existing went with it.
+- `src/lib/supabase/mappers.ts` maps a joined Supabase row straight onto the pre-existing
+  `Product`/`Order` types, so `ShopClient`, `ProductCard`, `CartClient` and the rest never
+  had to change their rendering code — only where the data comes from changed.
+- The admin panel's Products/Coupons/Orders/Socials tabs are unchanged UI wired to
+  `src/app/api/admin/{products,coupons,orders,socials}/route.ts` instead of Zustand actions.
+  Saving a product **diffs** the incoming colours/sizes against the database by id — a
+  colour or size with a client-generated id that matches nothing existing is inserted, one
+  that's missing from the incoming array is deleted (cascading its variants), and every
+  matching `(colour, size)` pair gets its stock upserted in one call.
+- **The "Reset demo data" button is gone.** It reset a local store back to its seed values;
+  that concept does not translate to a real database with real orders in it. Re-seed with
+  `node scripts/seed-supabase.mjs --reset` from the shell if you want the old behavior.
+
+### Customer accounts and order history
+
+Checkout is **guest-only** right now — `orders.user_id` is always `NULL`. The "My Account"
+page still has its pre-existing local mock "login" (a name/email remembered in
+`localStorage`, no password verified against anything), but its order history no longer
+filters a shared list by email.
+
+**Why not:** before this migration, filtering by `userEmail` was safe because each browser
+only ever held its *own* orders in its *own* localStorage — there was nothing to leak. An
+endpoint that looked up orders by email against one shared Postgres table would let anyone
+browse any customer's order history (items, address, phone) just by knowing their email —
+a real exposure this migration would otherwise introduce. Instead, `useShop.myOrderNumbers`
+records the order numbers **this browser itself placed**, and `POST /api/orders/lookup`
+returns full order details only for a caller-supplied list of order numbers — the same
+"knowing the number is the access control" trust model the confirmation page already uses,
+not a new one. Real per-customer accounts (Supabase Auth, `orders.user_id` actually set)
+would remove even that — it's future work, not part of this migration.
+
+### Realtime — and why it's polling instead
+
+The plan called for a Supabase Realtime subscription on the order confirmation page. It's
+implemented as a poll of `GET /api/orders/status?orderNumber=...` instead
+(`src/app/[locale]/order/[id]/OrderClient.tsx`), every 5s while `pending`, capped at ~5
+minutes. Reason: `orders` has no anon SELECT policy (above), so a browser-side
+`postgres_changes` subscription with the anon key would silently never fire for any order
+placed through this site — every one is a guest order. The alternative, an anon policy
+permissive enough to let it fire, would let the anon key list every guest order's name,
+phone and address with one unauthenticated REST call. Polling a narrow, status-only,
+service-role-backed endpoint gets the same "the webhook just marked this paid" UX without
+that trade.
+
+## Paymob
+
+Two Deno Edge Functions in `supabase/functions/`, built against Paymob's documented Accept
+API contract (Authentication → Order Registration → Payment Key → iframe/wallet redirect).
+Both are complete and type-checked; neither has been exercised against Paymob's live API,
+since that needs real (or sandbox) credentials this project doesn't have yet.
+
+- **`create-paymob-order`** — called from `/api/checkout` *after* `place_order` has already
+  created the order and deducted stock. If `PAYMOB_API_KEY` and friends are unset, it
+  returns `{ pending: true, reason: "..." }` instead of failing — `CheckoutClient` treats
+  that exactly like today's demo checkout (straight to the confirmation page, order left
+  `pending` for an admin to mark paid by hand). One function handles both payment methods:
+  the **card** integration id for `visa`, the **wallet** integration id for `vodafone`,
+  selected by `payment_method` — not two parallel integrations to maintain.
+- **`paymob-webhook`** — recomputes Paymob's HMAC (SHA-512, over the exact field
+  concatenation Paymob's docs specify) and rejects on any mismatch; this is the entire
+  security boundary for an endpoint that is otherwise open on the public internet with no
+  other credential. Idempotent by construction: `orders.paymob_transaction_id` is `unique`,
+  so `mark_order_paid` treats a repeat callback for the same transaction as a no-op rather
+  than reprocessing it. Success flips the order to `paid`; failure calls
+  `cancel_order_and_restock`.
+
+Deploy once the Supabase project exists and the CLI is linked:
+
+```bash
+supabase login
+supabase link --project-ref <your-project-ref>
+supabase functions deploy create-paymob-order
+supabase functions deploy paymob-webhook --no-verify-jwt
+supabase secrets set \
+  PAYMOB_API_KEY=... \
+  PAYMOB_CARD_INTEGRATION_ID=... \
+  PAYMOB_WALLET_INTEGRATION_ID=... \
+  PAYMOB_IFRAME_ID=... \
+  PAYMOB_HMAC_SECRET=...
+```
+
+`--no-verify-jwt` on the webhook is required — Paymob calls it directly with no Supabase
+auth header at all, so the HMAC check is what authenticates the caller instead. After
+deploying, set the webhook URL in the Paymob dashboard (Integration → Transaction Processed
+Callback) to `https://<project-ref>.supabase.co/functions/v1/paymob-webhook`.
+
+These five secrets are **Edge Function secrets, not `.env.local` values** — the functions
+run on Supabase's infrastructure, not this Next.js server, so a `.env.local` entry would be
+invisible to them. See the note in `.env.example`.
 
 ### Admin
 
@@ -312,21 +489,30 @@ already placed, so a mail failure must not surface as a checkout error. `/api/or
 is necessarily public (guest checkout has no session), so it is rate-limited and rebuilds the
 payload field by field with length caps rather than trusting what it is sent.
 
-## Before launch — this is a front-end build
+## Before launch
 
-Two things are demo-grade on purpose and must be replaced:
+Products, variants, coupons, orders and social links are in Postgres now (see "Database
+(Supabase)" above) — that was the biggest item here and it's done. What's left:
 
-- **Payments are not real.** The checkout validates and records an order, but no gateway is
-  contacted. Wire Paymob or Fawry (both do Visa + Vodafone Cash in Egypt) server-side. Card
-  details are never persisted — only the last 4 is retained, and full card entry must move to
-  the gateway's hosted fields or SDK so the PAN never touches this origin.
-- **Store state lives in localStorage.** Products, orders, coupons and customer accounts are
-  per-browser. Admin credentials are *not* in this category — they are already server-side.
-  One consequence to keep in mind: the server cannot see admin-created products, so
-  `ProductClient` waits for hydration before calling `notFound()` — without that guard every
-  admin-created product 404s on its detail page.
+- **Paymob needs real credentials.** The Edge Functions are complete and built against
+  Paymob's documented contract (see "Paymob" above), but have never been exercised against
+  a live or sandbox Paymob account — there wasn't one to test against. Get real (or sandbox)
+  keys, `supabase secrets set` them, register the webhook URL in the Paymob dashboard, and
+  place one real test order through each payment method before trusting it with a real
+  customer. Card details are never persisted regardless — only the last 4 is retained, and
+  full card entry should move to the gateway's hosted fields/SDK so the PAN never touches
+  this origin at all.
+- **Customer accounts are still a local mock, and checkout is guest-only.** See "Customer
+  accounts and order history" above for the current design and why `orders.user_id` is
+  always `NULL`. Real accounts would be Supabase Auth plus actually setting `user_id` at
+  checkout, which also unlocks a real anon RLS policy for `orders` and a genuine Realtime
+  subscription on the confirmation page (see "Realtime" above for why that isn't safe yet).
+- **Admin credentials are still their own thing, on purpose** — `data/admin.json`, not
+  Postgres. That was a deliberate scope decision made before this migration started, not an
+  oversight.
 
-**What must move when the real database lands** (see the checklist at the foot of
+**What must move when admin auth eventually gets its own real database** (see the checklist
+at the foot of
 `src/lib/server/store.ts`):
 
 | Now | Then | Why it matters |
