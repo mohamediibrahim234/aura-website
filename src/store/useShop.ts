@@ -59,7 +59,7 @@ export const useShop = create<ShopState>()(
         set((s) =>
           s.myOrderNumbers.includes(orderNumber)
             ? s
-            : { myOrderNumbers: [orderNumber, ...s.myOrderNumbers].slice(0, 200) }
+            : { myOrderNumbers: [orderNumber, ...s.myOrderNumbers].slice(0, 50) }
         ),
 
       setAbout: (a) => set({ about: a }),

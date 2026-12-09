@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { adminClient } from '@/lib/supabase/server';
 import { discountFor } from '@/lib/shop';
+import { escapeLike } from '@/lib/server/escapeLike';
 import type { Coupon } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -25,14 +26,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: 'invalid' }, { status: 400 });
   }
 
-  const code = (body.code ?? '').trim();
+  const code = String(body.code ?? '').trim().slice(0, 40);
   const subtotal = Number(body.subtotal) || 0;
   if (!code) return NextResponse.json({ ok: false, error: 'invalid' });
 
   const { data: row } = await adminClient()
     .from('coupons')
     .select('*')
-    .ilike('code', code)
+    // Wildcards escaped: otherwise `%` would match (and reveal) a real coupon code.
+    .ilike('code', escapeLike(code))
     .eq('active', true)
     .maybeSingle();
 

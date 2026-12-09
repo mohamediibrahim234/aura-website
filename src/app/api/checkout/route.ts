@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { adminClient } from '@/lib/supabase/server';
 import { discountFor, shippingFor } from '@/lib/shop';
+import { escapeLike } from '@/lib/server/escapeLike';
 import type { Coupon } from '@/lib/types';
 import type { PlaceOrderItem, PlaceOrderPayload } from '@/lib/supabase/types';
 
@@ -123,12 +124,17 @@ export async function POST(req: Request) {
   const subtotal = lines.reduce((sum, l) => sum + l.unitPrice * l.item.qty, 0);
 
   let discount = 0;
-  const couponCode = str(body.couponCode, 40) || null;
-  if (couponCode) {
+  // Only set once a real, usable coupon matched — place_order increments used_count by
+  // this exact code, so it must be the stored code, never the raw user input.
+  let couponCode: string | null = null;
+  const couponInput = str(body.couponCode, 40);
+  if (couponInput) {
     const { data: row } = await db
       .from('coupons')
       .select('*')
-      .ilike('code', couponCode)
+      // ilike for case-insensitivity, with LIKE wildcards escaped so `%` cannot match
+      // (and so apply, without counting against usage_limit) an arbitrary coupon.
+      .ilike('code', escapeLike(couponInput))
       .eq('active', true)
       .maybeSingle();
     if (row) {
@@ -148,6 +154,7 @@ export async function POST(req: Request) {
         // Same function the client uses for its estimate — reused, not reimplemented,
         // so the two can never quietly drift apart.
         discount = discountFor(subtotal, coupon);
+        couponCode = row.code;
       }
     }
   }

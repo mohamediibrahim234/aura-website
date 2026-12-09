@@ -209,32 +209,8 @@ export default function CheckoutClient({ locale, products }: { locale: Locale; p
     fetch('/api/orders/notify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: data.orderNumber,
-        createdAt: new Date().toISOString(),
-        subtotal,
-        discount,
-        shipping,
-        total: data.total ?? total,
-        currency: 'EGP',
-        payment: payment === 'visa' ? 'Visa (card)' : 'Vodafone Cash',
-        customer: {
-          name: f.fullName,
-          phone: f.phone,
-          email: f.email || undefined,
-          governorate: gov ? gov.en : f.governorate,
-          city: f.city,
-          street: f.street,
-          notes: f.notes || undefined,
-        },
-        items: resolved.map((r) => ({
-          name: r.product.nameEn,
-          colour: r.colour.nameEn,
-          size: r.size.label,
-          qty: r.line.qty,
-          price: r.product.price,
-        })),
-      }),
+      // Only the order number: the server builds the email from the database.
+      body: JSON.stringify({ orderNumber: data.orderNumber }),
     }).catch(() => {});
 
     // A real, configured Paymob gateway hands back a checkout URL (card iframe or

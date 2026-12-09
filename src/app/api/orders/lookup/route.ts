@@ -21,8 +21,12 @@ export async function POST(req: Request) {
   }
 
   const orderNumbers = Array.isArray(body.orderNumbers)
-    ? body.orderNumbers.filter((x): x is string => typeof x === 'string').slice(0, 200)
+    ? body.orderNumbers
+        .filter((x): x is string => typeof x === 'string' && x.length <= 40)
+        .slice(0, 50)
     : [];
+  // Order numbers are unguessable (48 random bits, see migration 0002), which is what
+  // keeps this public endpoint from being used to enumerate other customers' orders.
   if (!orderNumbers.length) return NextResponse.json({ orders: [] });
 
   const db = adminClient();
@@ -31,14 +35,14 @@ export async function POST(req: Request) {
     .select('*')
     .in('order_number', orderNumbers)
     .order('created_at', { ascending: false });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Lookup failed.' }, { status: 500 });
   if (!orders?.length) return NextResponse.json({ orders: [] });
 
   const { data: items, error: itemsError } = await db
     .from('order_items')
     .select('*')
     .in('order_id', orders.map((o) => o.id));
-  if (itemsError) return NextResponse.json({ error: itemsError.message }, { status: 500 });
+  if (itemsError) return NextResponse.json({ error: 'Lookup failed.' }, { status: 500 });
 
   const byOrder = new Map<string, typeof items>();
   for (const i of items ?? []) {

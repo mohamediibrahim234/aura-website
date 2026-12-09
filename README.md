@@ -50,6 +50,15 @@ with empty values. Admin accounts (`data/`), logs and runtime uploads are gitign
 `SUPABASE_SERVICE_ROLE_KEY` and the Paymob keys are server-only — never prefix them with
 `NEXT_PUBLIC_`.
 
+Run **both** migrations (`0001_init.sql`, then `0002_lock_down_rpcs.sql`). `0002` makes the
+checkout/payment functions callable only with the service-role key and gives orders
+unguessable numbers; without it, anyone holding the public anon key could mark an order paid.
+In production, `NEXT_PUBLIC_SITE_URL` must be set: admin password-reset links are never built
+from request headers.
+
+Found a vulnerability? Please report it privately through the repository's
+**Security → Report a vulnerability** tab rather than opening a public issue.
+
 ## Running it persistently (PM2)
 
 A foreground `next start` dies with the terminal that launched it. To keep it up across

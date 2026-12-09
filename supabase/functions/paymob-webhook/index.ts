@@ -133,7 +133,7 @@ Deno.serve(async (req) => {
   // Primary lookup: paymob_order_id stored when the intention was created.
   let { data: order, error } = await supabase
     .from('orders')
-    .select('id, status')
+    .select('id, status, total')
     .eq('paymob_order_id', String(txn.order.id))
     .maybeSingle();
 
@@ -150,7 +150,7 @@ Deno.serve(async (req) => {
     if (ref) {
       const fallback = await supabase
         .from('orders')
-        .select('id, status')
+        .select('id, status, total')
         .eq('order_number', ref)
         .maybeSingle();
       order = fallback.data;
@@ -170,6 +170,16 @@ Deno.serve(async (req) => {
     return json({ ok: true, pending: true });
   }
 
+  // The HMAC proves Paymob sent this transaction, not that it was for THIS order's
+  // amount (the fallback lookup key above is not covered by the HMAC). Reject any
+  // transaction whose signed amount/currency does not match the order.
+  if (
+    Number(txn.amount_cents) !== Math.round(Number(order.total) * 100) ||
+    String(txn.currency).toUpperCase() !== 'EGP'
+  ) {
+    return json({ error: 'Amount mismatch.' }, 400);
+  }
+
   if (txn.success) {
     // mark_order_paid is idempotent by construction: orders.paymob_transaction_id
     // is UNIQUE, so a duplicate callback for an already-recorded transaction
@@ -181,16 +191,19 @@ Deno.serve(async (req) => {
         p_transaction_id: String(txn.id),
       }
     );
-    if (rpcError) return json({ error: rpcError.message }, 500);
+    if (rpcError) return json({ error: 'Could not update order.' }, 500);
     return json({ ok: true, applied });
   }
 
   // Failed / declined: stock was reserved at order-placement time (see
   // place_order in supabase/migrations/0001_init.sql), so a failed payment
-  // has to give it back.
+  // has to give it back — but only for a still-pending order. A late or replayed
+  // failure callback must never cancel (and restock) an order that was already paid.
+  if (order.status !== 'pending') return json({ ok: true, ignored: order.status });
+
   const { error: cancelError } = await supabase.rpc('cancel_order_and_restock', {
     p_order_id: order.id,
   });
-  if (cancelError) return json({ error: cancelError.message }, 500);
+  if (cancelError) return json({ error: 'Could not update order.' }, 500);
   return json({ ok: true, cancelled: true });
 });
