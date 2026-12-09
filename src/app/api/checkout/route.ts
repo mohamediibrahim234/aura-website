@@ -197,12 +197,15 @@ export async function POST(req: Request) {
 
   const order = data as { orderId: string; orderNumber: string; total: number };
 
-  // The order already exists and stock is already deducted at this point — everything
-  // past here is "ask Paymob for a checkout URL for it", and failing to reach Paymob
-  // must not fail the checkout itself; it degrades to the same pending-gateway fallback
-  // the Edge Function itself returns when its secrets are unset.
+  // The order already exists and stock is already deducted at this point.
+  // Everything past here is "ask Paymob for a Unified Checkout URL for it"
+  // (Intention API: one POST to /v1/intention/ → client_secret → redirect URL).
+  // Failing to reach Paymob must not fail the checkout itself; it degrades to
+  // the same pending-gateway fallback the Edge Function returns when its secrets
+  // are unset, leaving the order in `pending` for an admin to mark paid manually.
   let checkoutUrl: string | null = null;
   let paymentPending = true;
+  let paymentPendingReason: string | undefined;
   try {
     const { data: paymobResult, error: fnError } = await db.functions.invoke('create-paymob-order', {
       body: { orderId: order.orderId },
@@ -210,10 +213,13 @@ export async function POST(req: Request) {
     if (!fnError && paymobResult) {
       paymentPending = !!paymobResult.pending;
       checkoutUrl = paymobResult.checkoutUrl ?? null;
+      // Populated only when gateway secrets are not yet configured — useful for
+      // debugging without surfacing sensitive details to the customer.
+      paymentPendingReason = paymobResult.reason ?? undefined;
     }
   } catch {
-    // Edge Function unreachable/not deployed yet — same fallback as "pending".
+    // Edge Function unreachable / not deployed yet — same fallback as "pending".
   }
 
-  return NextResponse.json({ ...order, checkoutUrl, paymentPending });
+  return NextResponse.json({ ...order, checkoutUrl, paymentPending, paymentPendingReason });
 }
