@@ -1,11 +1,54 @@
 # AURA — Feel the Aura
 
-Bilingual (EN/AR) streetwear storefront. Next.js 14 App Router, TypeScript, Tailwind, Lenis, GSAP.
+Bilingual (EN/AR) streetwear storefront. Next.js 14 App Router, TypeScript, Tailwind, Lenis, GSAP,
+with Supabase for the catalogue and orders and Paymob for payments.
+
+![AURA homepage](docs/screenshots/home-en.png)
+
+## Screenshots
+
+| The collection | Product page |
+| --- | --- |
+| ![Shop](docs/screenshots/shop.png) | ![Product](docs/screenshots/product.png) |
+| **Arabic (RTL)** | **Story** |
+| ![Arabic homepage](docs/screenshots/home-ar.png) | ![About](docs/screenshots/about.png) |
+
+| Mobile — home | Mobile — shop | Mobile — product (Arabic) |
+| --- | --- | --- |
+| <img src="docs/screenshots/mobile-home.png" width="260" alt="Mobile home"> | <img src="docs/screenshots/mobile-shop.png" width="260" alt="Mobile shop"> | <img src="docs/screenshots/mobile-product-ar.png" width="260" alt="Mobile product, Arabic"> |
+
+## Features
+
+- **Bilingual, fully RTL-aware** — every page in English and Arabic (`/en`, `/ar`).
+- **Storefront** — collection with category / colour / size / stock filters, product pages with
+  per-variant stock, cart, coupons, checkout and order tracking.
+- **Payments** — Paymob (cards + mobile wallets) via Supabase Edge Functions, with HMAC-verified
+  webhooks and an atomic `place_order` RPC that reserves stock.
+- **Admin panel** — products, variants and images, coupons, orders, social links, and admin
+  accounts with bcrypt-hashed passwords and server-side sessions.
+- **Customer accounts** — sign up, log in, order history, password reset.
+- **Order emails** through Resend (test mode writes to a local outbox instead).
+- **Motion** — Lenis smooth scrolling and GSAP animation, all respecting `prefers-reduced-motion`.
+
+## Quick start
 
 ```bash
 npm install
+cp .env.example .env.local   # then fill in your own values
+node scripts/create-admin.mjs you@example.com   # first admin account
 npm run dev      # http://localhost:3100
 ```
+
+Requires Node 18+ and a Supabase project — see [Database (Supabase)](#database-supabase) and
+[Paymob](#paymob) below.
+
+## Security
+
+No secrets are committed. All keys live in `.env.local` (Next.js server) or as
+`supabase secrets` (Edge Functions), both outside git; `.env.example` lists every variable
+with empty values. Admin accounts (`data/`), logs and runtime uploads are gitignored too.
+`SUPABASE_SERVICE_ROLE_KEY` and the Paymob keys are server-only — never prefix them with
+`NEXT_PUBLIC_`.
 
 ## Running it persistently (PM2)
 

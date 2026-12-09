@@ -1,8 +1,26 @@
 node_modules
 .next
 out
+
+# Secrets. Every .env* file stays local except the blank template.
 .env
-.env.local
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Supabase CLI state (holds the linked project ref) and local function env files.
+supabase/.temp/
+supabase/.branches/
+supabase/functions/.env
+supabase/**/.env*
+
+# Local tool settings.
+.claude/settings.local.json
+.vscode/
+.idea/
+*.log
+npm-debug.log*
 .DS_Store
 *.tsbuildinfo
 next-env.d.ts
